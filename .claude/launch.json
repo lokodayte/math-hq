@@ -1,0 +1,4 @@
+{ "version": "0.0.1", "configurations": [
+  { "name": "app", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5273", "--strictPort"], "port": 5273 },
+  { "name": "app-with-accounts", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:cloud"], "port": 5174 }
+] }

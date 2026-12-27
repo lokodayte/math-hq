@@ -1,0 +1,46 @@
+{
+  "version": "0.1.0",
+  "locale": "hy-AM",
+  "grades": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "branchLabels": {
+    "number": "Թվեր և թվաբանական գործողություններ",
+    "geometry": "Երկրաչափություն",
+    "model": "Տեքստային խնդիրներ և մոդելավորում",
+    "data": "Տվյալներ, հավանականություն և տրամաբանություն",
+    "algebra": "Հանրահաշիվ և ֆունկցիաներ",
+    "calculus": "Մաթեմատիկական անալիզի տարրեր"
+  },
+  "curriculumStatus": "provisional; detailed 2026 annex inaccessible",
+  "lessonCount": 136,
+  "workedExampleCount": 272,
+  "authoredPracticeCount": 408,
+  "variantCount": 2208,
+  "variantsByPool": {
+    "practice": 744,
+    "mastery": 558,
+    "review": 546,
+    "diagnostic": 360
+  },
+  "lessonsWithMasteryPools": 91,
+  "lessonCountByGrade": {
+    "4": 15,
+    "5": 14,
+    "6": 14,
+    "7": 17,
+    "8": 20,
+    "9": 17,
+    "10": 13,
+    "11": 12,
+    "12": 14
+  }
+}

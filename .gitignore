@@ -1,0 +1,17 @@
+node_modules
+dist
+playwright-report
+test-results
+coverage
+*.log
+.DS_Store
+# secrets and private records never belong in this public repository
+.env
+.env.*
+!.env.example
+math-hq-export-*.json
+math-hq-report-*
+*.progress.json
+*.dump
+supabase/.temp
+supabase/.branches
