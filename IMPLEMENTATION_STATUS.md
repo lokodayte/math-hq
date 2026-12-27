@@ -24,7 +24,7 @@ As of 27 December 2026. "Tested" means an automated test or a check in a real br
 
 ## Not done, needs the owner
 
-- **Not published.** No repository was created and nothing was pushed. Steps: [README.md](README.md). The GitHub workflow has never run on GitHub.
+- **Accounts are off on the published site** (https://lokodayte.github.io/math-hq/) until a Supabase project is connected.
 - **No real Supabase project was used.** The migrations and access rules ran in a real Postgres engine inside the tests, and sign-in and live updates ran against a local stand-in. Repeat step 11 of [SUPABASE_SETUP.md](SUPABASE_SETUP.md) after connecting the real one.
 
 ## Known limits

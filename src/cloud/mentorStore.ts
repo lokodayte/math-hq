@@ -11,7 +11,7 @@ const mergeById = <T extends { id: string }>(a: T[], b: T[]) => { const m = new 
 export class MentorStore {
   view: MentorView = { data: emptyStudentData(), displayName: '', lastSyncAt: null, fetchedAt: null, live: false, state: 'loading' };
   readonly studentId: string;
-  private cursor = { a: 0, e: 0 }; private listeners = new Set<() => void>(); private timer: ReturnType<typeof setTimeout> | null = null;
+  private cursor = { a: 0, e: 0 }; private listeners = new Set<() => void>(); private timer: ReturnType<typeof setTimeout> | null = null; private due = 0;
   private stopWatch: () => void = () => {}; private busy: Promise<void> | null = null; private stopped = false; private again = false;
 
   constructor(studentId: string) { this.studentId = studentId; }
@@ -29,7 +29,14 @@ export class MentorStore {
   }
   stop(): void { this.stopped = true; this.stopWatch(); removeEventListener('online', this.refresh); removeEventListener('offline', this.offline); if (this.timer) clearTimeout(this.timer); }
   private offline = () => this.set({ state: this.view.fetchedAt ? 'offline' : 'loading', live: false });
-  private schedule(ms: number) { if (this.stopped) return; if (this.timer) clearTimeout(this.timer); this.timer = setTimeout(() => void this.refresh(), ms); }
+  /** The earliest request wins, so the regular check never postpones a live update. */
+  private schedule(ms: number) {
+    const at = Date.now() + ms;
+    if (this.stopped || (this.timer && this.due <= at)) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.due = at;
+    this.timer = setTimeout(() => { this.timer = null; void this.refresh(); }, ms);
+  }
   refresh = (): Promise<void> => {
     if (this.busy) { this.again = true; return this.busy; }
     this.busy = this.load().finally(() => { this.busy = null; if (this.again) { this.again = false; this.schedule(50); } else this.schedule(30_000); });
