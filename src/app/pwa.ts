@@ -9,6 +9,8 @@ export function registerServiceWorker(): void {
   let reloading = false;
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if ((hadController || requested) && !reloading) { reloading = true; location.reload(); } });
+  // A page refreshed at the very moment of installation can miss the worker; it asks to be adopted.
+  void navigator.serviceWorker.ready.then((reg) => { if (!navigator.serviceWorker.controller) reg.active?.postMessage('claim'); });
   // Relative URL: the scope is wherever the app is hosted, including a project subpath.
   void navigator.serviceWorker.register('./sw.js').then((reg) => {
     const track = () => { if (reg.waiting && navigator.serviceWorker.controller) { waiting = reg.waiting; changed(); } };

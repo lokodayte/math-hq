@@ -18,6 +18,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
+  if (event.data === 'claim') event.waitUntil(self.clients.claim().catch(() => {}));
 });
 
 self.addEventListener('fetch', (event) => {
