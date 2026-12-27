@@ -11,7 +11,7 @@ export class SyncEngine {
   status: SyncStatus = { state: 'idle', pending: 0, rejected: 0, lastSyncAt: null, live: false };
   private store: AppStore; private userId: string; private device: string;
   private listeners = new Set<() => void>();
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null; private due = 0;
   private running: Promise<void> | null = null;
   private again = false; private failures = 0; private stopped = false; private unwatch: () => void = () => {};
   onMe: (me: Me) => void = () => {};
@@ -43,7 +43,14 @@ export class SyncEngine {
   private wake = () => { if (navigator.onLine && document.visibilityState === 'visible') { this.failures = 0; this.schedule(0); } };
   private sleep = () => this.set({ state: 'offline', live: false });
   private async count() { this.set(await this.store.outboxCounts()); }
-  private schedule(ms: number) { if (this.stopped) return; if (this.timer) clearTimeout(this.timer); this.timer = setTimeout(() => void this.sync(), ms); }
+  /** The earliest request wins, so the slow regular check never postpones an answer that is waiting to be sent. */
+  private schedule(ms: number) {
+    const at = Date.now() + ms;
+    if (this.stopped || (this.timer && this.due <= at)) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.due = at;
+    this.timer = setTimeout(() => { this.timer = null; void this.sync(); }, ms);
+  }
 
   /** One full round: send everything queued, then read what is new. Concurrent calls join the same round and trigger one more. */
   sync(): Promise<void> {
