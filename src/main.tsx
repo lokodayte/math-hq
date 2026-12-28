@@ -1,7 +1,10 @@
 import '@fontsource-variable/noto-sans';
 import '@fontsource-variable/noto-sans-armenian';
 import '@fontsource-variable/noto-serif-armenian';
-import './styles/app.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/art.css';
+import './styles/explorer.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './app/App.tsx';

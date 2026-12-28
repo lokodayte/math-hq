@@ -43,7 +43,7 @@ create table public.shared_drawings (
   message_id uuid primary key references public.educational_messages (id) on delete cascade,
   student_id uuid not null references auth.users (id) on delete cascade,
   mentor_id uuid not null references auth.users (id) on delete cascade,
-  drawing jsonb not null check (jsonb_typeof(drawing) = 'object' and jsonb_typeof(drawing -> 'items') = 'array' and jsonb_array_length(drawing -> 'items') between 1 and 600 and pg_column_size(drawing) <= 200000 and length(drawing::text) <= 400000),
+  drawing jsonb not null check (jsonb_typeof(drawing) = 'object' and jsonb_typeof(drawing -> 'items') = 'array' and jsonb_array_length(drawing -> 'items') between 1 and 600 and length(drawing::text) <= 400000),
   created_at timestamptz not null default now()
 );
 create index drawings_student_idx on public.shared_drawings (student_id, created_at desc);

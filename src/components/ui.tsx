@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router';
 import { fmtDayFull, t, tx, type Key } from '../i18n/index.ts';
-import type { Status } from '../domain/mastery.ts';
+import type { NodeStatus } from '../domain/expedition.ts';
 import { Icon, type IconName } from './Icon.tsx';
 
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger';
@@ -35,7 +35,7 @@ export function Notice({ tone = 'info', children, icon, role }: { tone?: 'info' 
 }
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) { return <div className="empty"><p>{children}</p>{action}</div>; }
 
-export type NodeStatus = Status | 'notAssessed' | 'weakPrerequisite' | 'assigned' | 'insufficientContent';
+export type { NodeStatus };
 export const STATUS_ICON: Record<NodeStatus, IconName> = {
   notStarted: 'ring', learning: 'half', needsPractice: 'review', practiced: 'dot', proficient: 'check', mastered: 'star', reviewDue: 'clock',
   notAssessed: 'ring', weakPrerequisite: 'warn', assigned: 'assignment', insufficientContent: 'minus',

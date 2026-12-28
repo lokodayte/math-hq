@@ -19,11 +19,13 @@ import { OverviewPage } from './Overview.tsx';
 import { PlannerPage } from './Planner.tsx';
 import { ReportsPage } from './Reports.tsx';
 import { MentorSettingsPage } from './Settings.tsx';
+import { useMentorTheme, useTheme } from '../../app/theme.ts';
 
 export default function MentorApp({ content }: { content: Content }) {
   const account = useAccount(), me = account.me!, [students, setStudents] = useState<StudentSummary[] | null>(null), [failed, setFailed] = useState(false);
   if (getLocale() !== me.locale) setLocale(me.locale);
-  useEffect(() => { document.documentElement.dataset.theme = 'system'; }, []);
+  const [theme] = useMentorTheme();
+  useTheme(theme);
   const load = useCallback(() => rpc<StudentSummary[]>('mentor_students').then((s) => { setStudents(s); setFailed(false); }, () => setFailed(true)), []);
   const { refreshMe } = account;
   useEffect(() => {
@@ -52,8 +54,8 @@ function Home({ students, failed, retry }: { students: StudentSummary[] | null; 
 function Frame({ students, studentId, children }: { students: StudentSummary[] | null; studentId?: string; children: React.ReactNode }) {
   const account = useAccount(), me = account.me!, go = useNavigate(), { pathname } = useLocation(), active = (students ?? []).filter((s) => s.status === 'active');
   const id = studentId ?? active.find((s) => s.studentId === sessionStorage.getItem(LAST))?.studentId ?? active[0]?.studentId, b = `/mentor/${id}`;
-  const nav: NavItem[] = id ? [{ to: `${b}/overview`, label: t('m.overview'), icon: 'today' }, { to: `${b}/map`, label: t('m.map'), icon: 'map' }, { to: `${b}/assignments`, label: t('m.assignments'), icon: 'assignment' }, { to: `${b}/messages`, label: t('m.messages'), icon: 'messages' }, { to: `${b}/activity`, label: t('m.activity'), icon: 'clock' }, { to: `${b}/mistakes`, label: t('m.mistakes'), icon: 'mistakes' }, { to: `${b}/assessments`, label: t('m.assessments'), icon: 'exams' }, { to: `${b}/planner`, label: t('m.planner'), icon: 'plan' }, { to: `${b}/reports`, label: t('m.reports'), icon: 'report' }] : [{ to: '/mentor', label: t('m.students'), icon: 'users', end: true }];
-  return <Shell primary={nav} secondary={[...(active.length > 1 ? [{ to: '/mentor', label: t('m.students'), icon: 'users' as const, end: true }] : []), { to: '/mentor/settings', label: t('m.settings'), icon: 'settings' }]} bell={{ to: '/mentor/notifications', count: me.notifications.filter((n) => !n.readAt).length }}
+  const nav: NavItem[] = id ? [{ to: `${b}/overview`, label: t('m.overview'), short: t('m.tab_overview'), icon: 'today' }, { to: `${b}/map`, label: t('m.map'), short: t('m.tab_map'), icon: 'map' }, { to: `${b}/assignments`, label: t('m.assignments'), short: t('m.tab_assignments'), icon: 'assignment' }, { to: `${b}/messages`, label: t('m.messages'), short: t('m.tab_messages'), icon: 'messages' }, { to: `${b}/activity`, label: t('m.activity'), icon: 'clock' }, { to: `${b}/mistakes`, label: t('m.mistakes'), icon: 'mistakes' }, { to: `${b}/assessments`, label: t('m.assessments'), icon: 'exams' }, { to: `${b}/planner`, label: t('m.planner'), icon: 'plan' }, { to: `${b}/reports`, label: t('m.reports'), icon: 'report' }] : [{ to: '/mentor', label: t('m.students'), icon: 'users', end: true }];
+  return <Shell look="mentor" primary={nav} secondary={[...(active.length > 1 ? [{ to: '/mentor', label: t('m.students'), icon: 'users' as const, end: true }] : []), { to: '/mentor/settings', label: t('m.settings'), icon: 'settings' }]} bell={{ to: '/mentor/notifications', count: me.notifications.filter((n) => !n.readAt).length }}
     header={active.length > 1 && id ? <label className="student-switch"><span className="sr-only">{t('m.student')}</span><select value={id} onChange={(e) => void go(studentId ? pathname.replace(studentId, e.target.value) : `/mentor/${e.target.value}/overview`)}>{active.map((s) => <option key={s.studentId} value={s.studentId}>{s.displayName || t('m.student')}</option>)}</select></label> : undefined}>{children}</Shell>;
 }
 function Notifications({ students }: { students: StudentSummary[] }) {

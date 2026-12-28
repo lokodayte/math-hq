@@ -136,9 +136,11 @@ export function deriveLesson(content: Content, lesson: Lesson, all: Attempt[], e
 
   const independent = attempts.filter((a) => ev.independent.has(a.id));
   const checks = independent.filter((a) => a.pool === 'mastery' || (a.pool === 'review' && a.context === 'check'));
-  const { proficientDay, provedBy, needs: checkNeeds, round: checkRound } = evaluateChecks(checks);
+  const result = evaluateChecks(checks), checkNeeds = result.needs, checkRound = result.round, checkable = content.checkable.has(lesson.id);
+  // A unit without enough check material reaches "practised" at most, whatever single questions exist.
+  const proficientDay = checkable ? result.proficientDay : null, provedBy = checkable ? result.provedBy : [];
   const correct = checks.filter((a) => a.correctness === 'correct').length;
-  const checkFailed = !proficientDay && checks.length >= RULES.independentMin;
+  const checkFailed = !result.proficientDay && checks.length >= RULES.independentMin;
 
   // Delayed retention: one review session = one contextId, on a later local day than the independent check.
   let stage = 0, nextReview: string | null = proficientDay ? addDays(proficientDay, RULES.intervals[0]) : null;
@@ -162,14 +164,14 @@ export function deriveLesson(content: Content, lesson: Lesson, all: Attempt[], e
       }
     }
   }
-  const bank = questions.filter((q) => q.pool === 'mastery' || q.pool === 'review').length;
+  const bank = checkable ? questions.filter((q) => q.pool === 'mastery' || q.pool === 'review').length : 0;
   const recovered = failedAt !== null && practice.filter((a) => a.at > failedAt! && good(a)).length >= RULES.recoveryCorrect;
   if (recovered) reviewFailed = false;
 
   let practicedDay: string | null = null;
   if (practicedOnce) practicedDay = practice.at(-1)?.day ?? null;
   if (!proficientDay && practicedDay && available > 0) nextReview = addDays(attempts.filter((a) => a.pool === 'practice').at(-1)!.day, RULES.refreshInterval);
-  const canCheck = !proficientDay && unseen.mastery + unseen.review >= checkNeeds;
+  const canCheck = checkable && !proficientDay && unseen.mastery + unseen.review >= checkNeeds;
   // A unit that still has an unseen independent check is routed to that check, not to a refresh.
   if (!proficientDay && canCheck) nextReview = null;
 

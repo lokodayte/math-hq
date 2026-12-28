@@ -23,6 +23,13 @@ describe('dates', () => {
 });
 
 describe('mastery evidence', () => {
+  it('never confirms a lesson the supplier marked as having no check, even when it has six check questions', () => {
+    const marked = content.lessons.filter((l) => !l.masteryEvidenceAvailable); expect(marked).toHaveLength(45); expect(content.checkable.size).toBe(91);
+    for (const l of marked) {
+      const s = state(withAttempts(...content.questionsByLesson.get(l.id)!.map((q) => attempt(q, D))), D, l.id);
+      expect([s.proficientDay, s.checkOpen, s.shortage], l.id).toEqual([null, false, 'never-enough']); expect(['practiced', 'learning', 'reviewDue']).toContain(s.status);
+    }
+  });
   it('goes practice → independent check → delayed review', () => {
     const data = withAttempts(...pool(L, 'practice').slice(0, 5).map((q) => attempt(q, D)));
     expect(state(data, D).status).toBe('practiced');

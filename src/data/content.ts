@@ -18,6 +18,8 @@ export interface Content {
   question: Map<string, Question>;
   /** Only questions that may be used now. Practice, checks, reviews, tests, the diagnostic and assignments all select from here. */
   questionsByLesson: Map<string, Question[]>;
+  /** Lessons that may be confirmed by an independent check: the supplier's list, and lessons for which reviewed updates bring a full check. */
+  checkable: Set<string>;
   quarantined: Map<string, ContentIssue>; registry: IssueRegistry; updates: ContentUpdates;
 }
 
@@ -33,7 +35,9 @@ export function buildContent(manifest: Manifest, lessons: Lesson[], variants: Qu
   for (const l of lessons) for (const p of l.practice) push({ ...p, lessonId: l.id });
   for (const v of variants) push(v);
   for (const { id, lessonId, pool, question: text, answer, solution, hint, difficulty, answerMode, version } of updates.questions) push({ id, lessonId, pool, question: text, answer, solution, hint, difficulty, answerMode, version });
-  return { manifest, lessons, glossary, lesson, order, dependents, question, questionsByLesson, quarantined, registry, updates };
+  const added = (id: string) => updates.questions.filter((u) => u.lessonId === id && u.pool === 'mastery' && !quarantined.has(u.id)).length;
+  const checkable = new Set(lessons.filter((l) => l.masteryEvidenceAvailable || added(l.id) >= 6).map((l) => l.id));
+  return { manifest, lessons, glossary, lesson, order, dependents, question, questionsByLesson, checkable, quarantined, registry, updates };
 }
 
 /** Structural checks from the master brief. Returns human-readable problems; an empty list means the bank is usable. */

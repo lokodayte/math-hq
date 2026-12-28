@@ -20,8 +20,7 @@ export function guard(page: Page, allowed: string[] = []) {
 }
 export async function onboard(page: Page, base = LOCAL) {
   if (base === LOCAL) await page.goto(base);
-  await page.getByRole('button', { name: T.next2!, exact: true }).click();
-  await page.getByRole('button', { name: T.next2!, exact: true }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: T.next2!, exact: true }).click();
   await page.getByRole('button', { name: T.startGrade4! }).click();
   await expect(page.locator('.steps')).toBeVisible();
 }

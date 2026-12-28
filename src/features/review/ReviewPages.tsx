@@ -6,8 +6,8 @@ import { Icon } from '../../components/Icon.tsx';
 import { MathText } from '../../components/MathText.tsx';
 import { ButtonLink, Choice, Empty, Notice, PageHead, Section, StatusBadge } from '../../components/ui.tsx';
 import { mistakeViews } from '../../domain/analytics.ts';
-import { isUnseen, RULES, unseenQuestions } from '../../domain/mastery.ts';
-import { practiceQueue, seededOrder } from '../../domain/selection.ts';
+import { RULES } from '../../domain/mastery.ts';
+import { freshEquivalent, reviewQueue } from '../../domain/selection.ts';
 import { STUDENT_REASONS, type StudentReason } from '../../domain/types.ts';
 import { fmtDay, fmtDateTime, t, tx } from '../../i18n/index.ts';
 
@@ -22,10 +22,10 @@ export function ReviewListPage() {
 export function ReviewPage() {
   const { id = '' } = useParams();
   const { content, store, data, progress, today } = useStudent();
-  const lesson = content.lesson.get(id), s = progress.states.get(id), kind = s?.reviewKind === 'retention' ? 'retention' : 'refresh';
-  const { run, save } = useRun(`review:${id}:${today}`, () => (kind === 'retention' ? seededOrder(unseenQuestions(content, progress.evidence, id, 'review'), id) : practiceQueue(content, progress.evidence, data.attempts, id, RULES.retentionMin)).slice(0, RULES.retentionMin).map((q) => q.id));
+  const lesson = content.lesson.get(id), s = progress.states.get(id);
+  const { run, save } = useRun(`review:${id}:${today}`, () => (s ? reviewQueue(content, progress.evidence, data.attempts, s) : []).map((q) => q.id));
   // The kind is decided by the questions actually chosen, so finishing a set cannot relabel it.
-  const retention = !!run && run.questionIds.length > 0 && run.questionIds.every((q) => content.question.get(q)!.pool === 'review');
+  const retention = !!run && run.questionIds.length > 0 && run.questionIds.every((q) => ['review', 'diagnostic'].includes(content.question.get(q)!.pool));
   const done = useMemo(() => (run?.done ?? []).map((d) => data.attempts.find((a) => a.id === d.attemptId)).filter((a) => !!a), [run, data.attempts]);
   if (!lesson || !s) return <Empty action={<ButtonLink to="/review">{t('review')}</ButtonLink>}>{t('lessonMissing')}</Empty>;
   if (!run) return <p className="muted">{t('loading')}</p>;
@@ -65,9 +65,9 @@ export function MistakeRetryPage() {
   const { content, data, progress } = useStudent(), a = data.attempts.find((x) => x.id === id);
   const { run, save } = useRun(`mistake:${id}`, () => {
     if (!a || !content.question.has(a.questionId)) return [];
-    const pool = (content.questionsByLesson.get(a.lessonId) ?? []).filter((q) => q.pool === 'practice' && q.id !== a.questionId);
-    const fresh = pool.find((q) => isUnseen(q, progress.evidence)) ?? pool[0];
-    return [a.questionId, ...(fresh ? [fresh.id] : [])];
+    const q = content.question.get(a.questionId)!, fresh = freshEquivalent(content, progress.evidence, q, new Set());
+    // A withdrawn question stays in the history but is not asked again.
+    return [...(content.quarantined.has(q.id) ? [] : [q.id]), ...(fresh ? [fresh.id] : [])];
   });
   const back = { to: '/mistakes', label: t('mistakes') };
   if (!a) return <><PageHead back={back} title={t('mistakes')} /><Empty>{t('mistakesNone')}</Empty></>;

@@ -61,7 +61,7 @@ export function coverage(content: Content, progress: Progress, filter: { grade?:
     if ((filter.grade && l.grade !== filter.grade) || (filter.branch && l.branch !== filter.branch)) continue;
     const s = progress.states.get(l.id)!;
     c.total++;
-    if (l.masteryEvidenceAvailable) c.assessable++;
+    if (content.checkable.has(l.id)) c.assessable++;
     if (s.base !== 'notStarted') c.started++;
     if (reached(s, 'practiced')) c.practiced++;
     if (reached(s, 'proficient')) c.proficient++;

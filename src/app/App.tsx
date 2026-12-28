@@ -1,12 +1,14 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AccountProvider, useAccount } from '../cloud/account.tsx';
+import { Mark } from '../art/Mark.tsx';
 import { Button, ButtonLink, Empty, Notice } from '../components/ui.tsx';
 import { loadContent, type Content } from '../data/content.ts';
 import AccountPage from '../features/auth/AccountPage.tsx';
 import { MfaPage, NoProfilePage, RecoveryPage, SignInPage } from '../features/auth/SignIn.tsx';
 import DiagnosticPage from '../features/diagnostic/DiagnosticPage.tsx';
 import ExamsPage, { ExamPage } from '../features/exams/ExamPages.tsx';
+import LabsPage, { LabPage } from '../features/labs/LabsPage.tsx';
 import AssignmentPage from '../features/lesson/AssignmentPage.tsx';
 import LessonPage from '../features/lesson/LessonPage.tsx';
 import LibraryPage, { GlossaryPage } from '../features/library/LibraryPages.tsx';
@@ -16,11 +18,14 @@ import OnboardingPage from '../features/onboarding.tsx';
 import ProgressPage from '../features/progress.tsx';
 import { MistakeRetryPage, MistakesPage, ReviewListPage, ReviewPage } from '../features/review/ReviewPages.tsx';
 import SettingsPage, { AboutPage } from '../features/settings/SettingsPage.tsx';
+import DayPage from '../features/today/DayPage.tsx';
 import TodayPage, { PlanPrintPage } from '../features/today/TodayPage.tsx';
 import { setLocale, t } from '../i18n/index.ts';
+import { effectiveTheme } from '../domain/defaults.ts';
 import type { AppStore } from '../storage/store.ts';
 import { Shell } from './Layout.tsx';
 import { StudentProvider, useStudent } from './student.tsx';
+import { useTheme } from './theme.ts';
 import { Tracker } from './tracker.ts';
 
 const MentorApp = lazy(() => import('../features/mentor/MentorApp.tsx'));
@@ -31,7 +36,7 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   override componentDidCatch(e: unknown) { console.error(e); }
   override render() { return this.state.failed ? <main className="onboarding"><div className="onboard-card narrow"><h1>{t('somethingWrong')}</h1><p>{t('progressSafe')}</p><Button variant="primary" onClick={() => { location.hash = '#/'; location.reload(); }}>{t('reload')}</Button></div></main> : this.props.children; }
 }
-const Splash = () => <main className="splash" aria-busy="true"><img src="./icon.svg" alt="" width={56} height={56} /><p>{t('loading')}</p></main>;
+const Splash = () => <main className="splash" aria-busy="true"><Mark size={64} /><p>{t('loading')}</p></main>;
 
 export default function App() {
   const [content, setContent] = useState<Content | null>(null), [failed, setFailed] = useState(false);
@@ -61,18 +66,18 @@ function StudentApp({ content, store }: { content: Content; store: AppStore }) {
 }
 const STUDY = /^\/(lesson|review|exams|diagnostic|assignment|mistakes)(\/|$)/;
 function StudentRoutes() {
-  const { store, data, tracker, progress, mentor, userId } = useStudent(), { pathname } = useLocation(), account = useAccount(), theme = data.settings.theme;
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const { store, data, tracker, progress, mentor, userId } = useStudent(), { pathname } = useLocation(), account = useAccount(), theme = effectiveTheme(data.settings);
+  useTheme(theme);
   const lessonId = /^\/lesson\/([a-z0-9-]+)/.exec(pathname)?.[1] ?? null;
   useEffect(() => tracker.setPlace(STUDY.test(pathname), lessonId), [tracker, pathname, lessonId]);
   if (!data.settings.onboarded) return <OnboardingPage />;
   const due = [...progress.states.values()].filter((s) => s.status === 'reviewDue').length, unread = data.messages.filter((m) => m.senderId !== userId && !m.readAt).length, cloud = account.mode === 'cloud';
-  return <Shell bell={cloud ? { to: '/notifications', count: data.notifications.filter((n) => !n.readAt).length } : undefined}
+  return <Shell look="student" bell={cloud ? { to: '/notifications', count: data.notifications.filter((n) => !n.readAt).length } : undefined}
     primary={[{ to: '/', label: t('today'), icon: 'today', end: true }, { to: '/map', label: t('mapWord'), icon: 'map' }, { to: '/library', label: t('lessonsWord'), icon: 'library' }, { to: '/review', label: t('review'), icon: 'review', badge: due }, { to: '/progress', label: t('progress'), icon: 'progress' }]}
-    secondary={[{ to: '/mistakes', label: t('mistakes'), icon: 'mistakes' }, { to: '/exams', label: t('tests'), icon: 'exams' }, { to: '/glossary', label: t('glossary'), icon: 'glossary' }, ...(cloud ? [{ to: '/messages', label: t('messages'), icon: 'messages' as const, badge: mentor ? unread : 0 }, { to: '/account', label: t('account'), icon: 'account' as const }] : []), { to: '/settings', label: t('settings'), icon: 'settings' }, { to: '/about', label: t('about'), icon: 'about' }]}>
+    secondary={[{ to: '/mistakes', label: t('mistakes'), icon: 'mistakes' }, { to: '/exams', label: t('tests'), icon: 'exams' }, { to: '/labs', label: t('labs'), icon: 'lab' }, { to: '/glossary', label: t('glossary'), icon: 'glossary' }, ...(cloud ? [{ to: '/messages', label: t('messages'), icon: 'messages' as const, badge: mentor ? unread : 0 }, { to: '/account', label: t('account'), icon: 'account' as const }] : []), { to: '/settings', label: t('settings'), icon: 'settings' }, { to: '/about', label: t('about'), icon: 'about' }]}>
     {!store.durable && <Notice tone="warn">{t('notDurable')}</Notice>}
     <Routes>
-      <Route path="/" element={<TodayPage />} /><Route path="/plan" element={<PlanPrintPage />} /><Route path="/map" element={<MapPage />} /><Route path="/lesson/:id/:step?" element={<LessonPage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/glossary" element={<GlossaryPage />} />
+      <Route path="/" element={<TodayPage />} /><Route path="/day" element={<DayPage />} /><Route path="/plan" element={<PlanPrintPage />} /><Route path="/map" element={<MapPage />} /><Route path="/lesson/:id/:step?" element={<LessonPage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/labs" element={<LabsPage />} /><Route path="/labs/:id" element={<LabPage />} /><Route path="/glossary" element={<GlossaryPage />} />
       <Route path="/review" element={<ReviewListPage />} /><Route path="/review/:id" element={<ReviewPage />} /><Route path="/mistakes" element={<MistakesPage />} /><Route path="/mistakes/:id" element={<MistakeRetryPage />} /><Route path="/exams" element={<ExamsPage />} /><Route path="/exams/:id" element={<ExamPage />} />
       <Route path="/diagnostic" element={<DiagnosticPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/assignment/:id" element={<AssignmentPage />} /><Route path="/messages" element={<MessagesPage />} /><Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/account" element={<AccountPage />} /><Route path="/settings" element={<SettingsPage />} /><Route path="/about" element={<AboutPage />} /><Route path="/mentor/*" element={<Empty action={<ButtonLink to={cloud ? '/' : '/account'}>{cloud ? t('today') : t('account')}</ButtonLink>}>{cloud ? t('mentorOnly') : t('mentorNeedsCloud')}</Empty>} />

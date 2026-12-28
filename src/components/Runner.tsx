@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStudent } from '../app/student.tsx';
 import type { Content } from '../data/content.ts';
+import { assistSteps, partialSolution, relatedExample, type AssistStep } from '../domain/assist.ts';
 import { checkAnswer } from '../domain/checker.ts';
+import type { Drawing } from '../domain/drawing.ts';
+import { answerFormat } from '../domain/format.ts';
 import { classify, questionParams } from '../domain/misconceptions.ts';
 import { parseNumber, toDecimal } from '../domain/rational.ts';
+import { freshEquivalent } from '../domain/selection.ts';
 import type { AssessmentResult, Attempt, AttemptContext, ManualGrade, Question } from '../domain/types.ts';
 import { t, tx } from '../i18n/index.ts';
 import { AnswerInput } from './AnswerInput.tsx';
 import { HelpButton } from './Help.tsx';
 import { Icon } from './Icon.tsx';
 import { MathText } from './MathText.tsx';
+import { Scratchpad } from './Scratchpad.tsx';
 import { Button, Meter } from './ui.tsx';
 
 /** Everything needed to continue at the exact question, with the typed draft, after a refresh. */
@@ -30,7 +35,7 @@ export function useRun(key: string, create: () => string[], fixedId?: string): {
     let on = true;
     void store.getLocal<Run>(`run:${key}`).then((saved) => {
       if (!on) return;
-      const ok = saved && saved.questionIds.length > 0 && saved.questionIds.every((id) => content.question.has(id));
+      const ok = saved && saved.questionIds.length > 0 && saved.questionIds.every((id) => content.question.has(id) && (!content.quarantined.has(id) || saved.done.some((d) => d.questionId === id)));
       setState({ key, run: ok ? saved : newRun(make.current(), fixedId) });
     });
     return () => { on = false; };
@@ -56,10 +61,12 @@ export interface RunnerProps {
   onAnswered?: (a: Attempt, run: Run) => void; onFinish: (run: Run, attempts: Attempt[]) => void; next?: (run: Run) => string | null; planned?: number;
 }
 export function Runner({ run, save, context, mode, requireReasoning, label, assignmentId, onAnswered, onFinish, next, planned }: RunnerProps) {
-  const { content, store, tracker, data } = useStudent();
+  const { content, store, tracker, data, progress } = useStudent();
   const q = content.question.get(run.questionIds[run.index]!)!;
   const clock = useRef(0), box = useRef<HTMLDivElement>(null), feedback = useRef<HTMLDivElement>(null);
   const [showWork, setShowWork] = useState(!!requireReasoning || !!run.reasoning);
+  const [pad, setPad] = useState(false), [drawing, setDrawing] = useState<Drawing | null>(null), steps = useMemo(() => assistSteps(content, q), [content, q]);
+  useEffect(() => { void store.getLocal<boolean>('padOpen').then((v) => setPad(!!v)); }, [store]);
   const info = { lessonId: q.lessonId, questionId: q.id };
 
   useEffect(() => {
@@ -76,7 +83,7 @@ export function Runner({ run, save, context, mode, requireReasoning, label, assi
     clock.current = now;
     return store.attempt({
       ...base, questionId: q.id, pool: q.pool, context, contextId: run.id, selfVerdict, reasoning: run.reasoning.trim() || null, attemptNumber: run.tries, hintsUsed: run.hints, solutionShown: run.shown, activeMs,
-      questionVersion: content.manifest.version, params: questionParams(q.lessonId, q.question), tags: detail === 'dont-know' ? [] : classify(base).filter((f) => f.pattern !== 'no-known-pattern').map((f) => `${f.category}:${f.pattern}`).slice(0, 5),
+      questionVersion: q.version ?? content.manifest.version, params: questionParams(q.lessonId, q.question), tags: detail === 'dont-know' ? [] : classify(base).filter((f) => f.pattern !== 'no-known-pattern').map((f) => `${f.category}:${f.pattern}`).slice(0, 5),
     });
   };
   const doneWith = (r: Run, a: Attempt): Run => ({ ...r, done: [...r.done.filter((d) => d.questionId !== q.id), { questionId: q.id, attemptId: a.id }] });
@@ -105,47 +112,55 @@ export function Runner({ run, save, context, mode, requireReasoning, label, assi
   };
   const dontKnow = () => { const a = record('incorrect', 'dont-know', null, ''), r = doneWith(run, a); onAnswered?.(a, r); advance(r); };
   const selfReview = (v: 'understood' | 'not-yet') => { const a = record('self-reviewed', run.outcome?.detail ?? null, v), r = doneWith({ ...run, outcome: { verdict: 'self', detail: v } }, a); save(r); onAnswered?.(a, r); };
-  const hint = () => { if (!run.hints) void store.event('hint-requested', { ...info, data: { contextId: run.id } }); save({ ...run, hints: 1 }); };
+  const hint = () => { if (run.hints >= steps.length) return; void store.event('hint-requested', { ...info, data: { contextId: run.id, step: steps[run.hints] } }); save({ ...run, hints: run.hints + 1 }); };
   const show = () => { if (!run.shown) void store.event('solution-viewed', { ...info, data: { contextId: run.id } }); save({ ...run, shown: true }); };
   const retry = () => { void store.event('exercise-retried', info); save({ ...run, outcome: null, message: null, tries: run.tries + 1, draft: '' }); box.current?.querySelector('input')?.focus(); };
+  const helped = !!data.attempts.find((a) => a.id === run.done.find((d) => d.questionId === q.id)?.attemptId)?.solutionShown;
+  // After a full solution, the same topic with other numbers shows what was understood.
+  const exclude = useMemo(() => new Set(run.questionIds), [run.questionIds]), similar = mode === 'guided' && context === 'practice' && run.shown && run.outcome && (run.outcome.verdict !== 'correct' || helped) ? freshEquivalent(content, progress.evidence, q, exclude) : null;
+  const another = () => { if (similar) advance({ ...run, questionIds: [...run.questionIds.slice(0, run.index + 1), similar.id, ...run.questionIds.slice(run.index + 1)] }); };
   const skip = () => { void store.event('exercise-skipped', info); advance(run); };
 
   useEffect(() => { if (run.outcome) feedback.current?.focus({ preventScroll: true }); }, [run.outcome]);
   const total = planned ?? run.questionIds.length, o = run.outcome, last = run.index + 1 >= run.questionIds.length && !next;
   const attempt = o && data.attempts.find((a) => a.id === run.done.find((d) => d.questionId === q.id)?.attemptId);
-  return <div className="runner" ref={box} tabIndex={-1} role="group" aria-label={label}>
-    <div className="runner-top"><span>{t('questionOf', { n: run.index + 1, total })}</span><span className="muted">{t(`diff_${q.difficulty}`)}</span></div>
+  const guided = mode === 'guided', nextStep = steps[run.hints], mayShow = guided && !run.shown && (run.hints > 0 || run.tries > 1 || o?.verdict === 'incorrect' || !steps.length), example = steps.includes('example') ? relatedExample(content, q) : null;
+  const opened = (k: AssistStep) => run.hints > steps.indexOf(k) && steps.includes(k);
+  return <div className={`workspace ${pad ? 'with-pad' : ''} ${guided ? 'with-help' : ''}`}><div className="runner" ref={box} tabIndex={-1} role="group" aria-label={label}>
+    <div className="runner-top"><span>{t('questionOf', { n: run.index + 1, total })}</span><span className="muted">{t(`diff_${q.difficulty}`)}</span><button type="button" className="pad-toggle" aria-pressed={pad} onClick={() => { setPad(!pad); void store.setLocal('padOpen', !pad); }}><Icon name="pad-pen" size={18} />{t(pad ? 'padHide' : 'padOpen')}</button></div>
     <Meter value={run.index} max={total} label={t('questionOf', { n: run.index + 1, total })} />
     <p className="question math-line"><MathText>{q.question}</MathText></p>
     <AnswerInput value={run.draft} disabled={!!o} invalid={!!run.message} describedBy="answer-note" onChange={(draft) => save({ ...run, draft, message: null })} onSubmit={submit} />
     <p id="answer-note" className="answer-note" role="status">{run.message && (run.message === 'reasoning' ? t('reasoningNeeded') : tx(`check_${run.message}`))}</p>
+    {!o && <details className="format-help"><summary>{t('formatHow')}</summary><p>{t(`format_${answerFormat(q)}`)}</p></details>}
     {showWork ? <div className="field"><label htmlFor="reasoning">{requireReasoning ? t('reasoningRequired') : t('reasoning')}</label><textarea id="reasoning" rows={3} maxLength={4000} value={run.reasoning} disabled={!!o} onChange={(e) => save({ ...run, reasoning: e.target.value, message: null })} /></div>
       : !o && <button type="button" className="link" onClick={() => setShowWork(true)}>{t('addReasoning')}</button>}
     {!o && <div className="runner-actions">
-      <Button variant="primary" onClick={submit}>{mode === 'silent' ? t('saveAnswer') : t('check')}</Button>
-      {mode === 'silent' ? <Button onClick={dontKnow}>{t('dontKnow')}</Button> : <>
-        {!run.hints && <Button icon="hint" onClick={hint}>{t('hint')}</Button>}
-        {!run.shown && <Button icon="eye" onClick={show}>{t('solution')}</Button>}
-        <Button variant="quiet" onClick={skip}>{t('skip')}</Button></>}
+      <Button variant="primary" className="btn-big" onClick={submit}>{guided ? t('check') : t('saveAnswer')}</Button>
+      {guided ? <Button variant="quiet" onClick={skip}>{t('skip')}</Button> : <Button onClick={dontKnow}>{t('dontKnow')}</Button>}
     </div>}
-    {mode === 'silent' && <p className="muted small">{t('silentNote')}</p>}
-    {mode === 'guided' && run.hints > 0 && <div className="hint-box"><h4><Icon name="hint" size={16} />{t('hint')}</h4><p className="math-line"><MathText>{q.hint}</MathText></p></div>}
+    {!guided && <p className="muted small">{t('silentNote')}</p>}
     {o && <div ref={feedback} tabIndex={-1} className={`feedback fb-${o.verdict === 'correct' || (o.verdict === 'self' && o.detail === 'understood') ? 'good' : o.verdict === 'compare' ? 'info' : 'again'}`} role="status">
       {o.verdict === 'correct' && <p className="fb-title"><Icon name="check" />{t('correct')}</p>}
-      {o.verdict === 'incorrect' && <><p className="fb-title"><Icon name="review" />{t('incorrect')}</p>{o.detail && <p>{tx(`check_${o.detail}`)}</p>}</>}
+      {o.verdict === 'incorrect' && <><p className="fb-title"><Icon name="review" />{t('incorrect')}</p>{o.detail && <p>{tx(`check_${o.detail}`)}</p>}<p>{t(run.shown || run.tries > 2 ? 'lookTogether' : run.tries > 1 ? 'thinkKnown' : 'tryOnce')}</p></>}
       {o.verdict === 'compare' && <><p>{t('unknownAnswer')}</p><Solution question={q} /><p>{t('compareQuestion')}</p><div className="runner-actions"><Button variant="primary" onClick={() => selfReview('understood')}>{t('selfYes')}</Button><Button onClick={() => selfReview('not-yet')}>{t('selfNo')}</Button></div></>}
       {o.verdict === 'self' && <p>{t(o.detail === 'understood' ? 'selfSavedYes' : 'selfSavedNo')}</p>}
-      {attempt?.solutionShown && o.verdict === 'correct' && <p className="small">{t('assistedNote')}</p>}
+      {o.verdict === 'correct' && attempt && (attempt.solutionShown ? <p className="small">{t('assistedNote')}</p> : attempt.hintsUsed > 0 && <p className="small">{t('helpedNote')}</p>)}
+      {run.shown && (o.verdict === 'incorrect' || helped) && context === 'practice' && <p className="small">{t(similar ? 'freshWhy' : 'freshNone')}</p>}
       {o.verdict !== 'compare' && <div className="runner-actions">
-        {o.verdict === 'incorrect' && <Button variant="primary" onClick={retry}>{t('tryAgain')}</Button>}
-        <Button variant={o.verdict === 'incorrect' ? 'secondary' : 'primary'} onClick={() => advance(run)}>{last ? t('finish') : t('nextQuestion')}</Button>
-        {!run.hints && o.verdict === 'incorrect' && <Button icon="hint" onClick={hint}>{t('hint')}</Button>}
-        {!run.shown && o.verdict !== 'self' && <Button icon="eye" onClick={o.verdict === 'correct' ? () => save({ ...run, shown: true }) : show}>{t('solution')}</Button>}
+        {similar && <Button variant="primary" onClick={another}>{t('freshOne')}</Button>}
+        {o.verdict === 'incorrect' && <Button variant={similar ? 'secondary' : 'primary'} onClick={retry}>{t('tryAgain')}</Button>}
+        <Button variant={o.verdict === 'incorrect' || similar ? 'secondary' : 'primary'} onClick={() => advance(run)}>{last ? t('finish') : t('nextQuestion')}</Button>
       </div>}
     </div>}
-    {mode === 'guided' && run.shown && o?.verdict !== 'compare' && <Solution question={q} />}
-    <HelpButton lessonId={q.lessonId} questionId={q.id} attemptId={attempt?.id ?? null} assignmentId={assignmentId ?? null} />
-  </div>;
+    <HelpButton lessonId={q.lessonId} questionId={q.id} attemptId={attempt?.id ?? null} assignmentId={assignmentId ?? null} drawing={drawing} />
+  </div>
+  {guided && o?.verdict !== 'compare' && <aside className="ladder" aria-label={t('helpSteps')}><h3>{t('helpSteps')}</h3><p className="muted small">{t('helpStepsLead')}</p><ol>
+    <li className="done"><strong>{t('as_try')}</strong></li>
+    {steps.map((k) => <li key={k} className={opened(k) ? 'done' : ''}>{opened(k) ? <div className="hint-box"><h4>{t(`as_${k}`)}</h4>{k === 'hint' ? <p className="math-line"><MathText>{q.hint}</MathText></p> : k === 'partial' ? <p className="math-line"><MathText>{partialSolution(q) ?? ''}</MathText> …</p> : example && <><p className="math-line"><strong><MathText>{example.question}</MathText></strong></p><p className="math-line"><MathText>{example.solution}</MathText></p><p className="solution-answer"><span>{t('answer')}</span> <strong><Expected>{example.answer}</Expected></strong></p></>}</div>
+      : k === nextStep && !run.shown && o?.verdict !== 'correct' ? <Button small icon="hint" onClick={hint}>{t(`as_${k}`)}</Button> : <span className="muted">{t(`as_${k}`)}</span>}</li>)}
+    <li className={run.shown ? 'done' : ''}>{run.shown ? <Solution question={q} /> : mayShow || o?.verdict === 'correct' ? <Button small icon="eye" onClick={o?.verdict === 'correct' ? () => save({ ...run, shown: true }) : show}>{t('as_solution')}</Button> : <span className="muted">{t('as_solution')}</span>}</li></ol></aside>}
+  {pad && <Scratchpad questionId={q.id} onChange={setDrawing} />}</div>;
 }
 
 /** Counts are stated with their denominators; items without a certain verdict stay separate. */

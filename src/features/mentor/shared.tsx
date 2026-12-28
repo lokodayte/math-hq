@@ -5,8 +5,10 @@ import { MathText } from '../../components/MathText.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { Button, Notice } from '../../components/ui.tsx';
 import { MIN_SAMPLE, type Intervention, type MistakeView, type Ratio } from '../../domain/analytics.ts';
+import type { Achievement } from '../../domain/achievements.ts';
+import { BadgeArt } from '../../art/scenes.tsx';
 import type { Attempt, AssignmentType } from '../../domain/types.ts';
-import { fmtDateTime, fmtDuration, fmtPercent, t, tx } from '../../i18n/index.ts';
+import { fmtDateTime, fmtDay, fmtDuration, fmtPercent, t, tx } from '../../i18n/index.ts';
 import { useMentor } from './context.tsx';
 
 /** A share is always shown with its counts, and never as a percentage when it rests on a handful of answers. */
@@ -23,12 +25,18 @@ export function InterventionCard({ i }: { i: Intervention }) {
   return <li><p><strong>{tx(`iv_${i.kind}`)}</strong>{i.lessonId && <> — <LessonLink id={i.lessonId} /></>}</p><p className="small">{tx(`ivWhy_${i.kind}`, i.evidence)}</p>{i.prerequisites.length > 0 && <p className="small">{t('m.weakBase')} {i.prerequisites.map((p) => content.lesson.get(p)!.title).join(', ')}</p>}
     <div className="runner-actions">{i.actions.map((a, k) => <Button key={a} small variant={k ? 'quiet' : 'secondary'} onClick={act[a]}>{t(`act_${a}`)}</Button>)}</div></li>;
 }
+/** What to do about a kind of mistake, and why; these are fixed teaching suggestions, not statements about the learner. */
+export const WhyHelps = ({ category }: { category: string }) => <p className="why-helps"><strong>{t('m.whyHelps')}</strong> {tx(`m.help_${category}`)}</p>;
+export function AchievementRows({ items, praise = true }: { items: Achievement[]; praise?: boolean }) {
+  const { content, base } = useMentor(), go = useNavigate();
+  return <ul className="won">{items.map((a) => <li key={a.id}><BadgeArt name={a.kind} size={54} /><div><strong>{t(`ach_${a.kind}`)}</strong><span className="muted">{a.lessonId ? content.lesson.get(a.lessonId)?.title : t(`ach_${a.kind}_how`)} · {fmtDay(a.day)}</span>{praise && <button type="button" className="link small no-print" onClick={() => void go(`${base}/messages`, { state: { kind: 'encouragement', lessonId: a.lessonId ?? undefined } })}>{t('m.praise')}</button>}</div></li>)}</ul>;
+}
 export function AttemptDetail({ a, view }: { a: Attempt; view?: MistakeView }) {
-  const { data } = useMentor(), g = data.grades.filter((x) => x.attemptId === a.id).at(-1);
+  const { data } = useMentor(), g = data.grades.filter((x) => x.attemptId === a.id).at(-1), earlier = data.attempts.find((x) => x.questionId === a.questionId && x.at < a.at && x.solutionShown);
   return <div className="attempt"><p className="question math-line"><MathText>{a.snapshot.question}</MathText></p>
-    <dl className="evidence"><div><dt>{t('m.studentAnswer')}</dt><dd>{a.answer ? <MathText>{a.answer}</MathText> : a.detail === 'dont-know' ? t('didNotKnow') : '—'}</dd></div><div><dt>{t('m.expected')}</dt><dd><MathText>{a.expected}</MathText></dd></div><div><dt>{t('result')}</dt><dd>{t(`corr_${a.correctness}`)}</dd></div><div><dt>{t('m.conditions')}</dt><dd>{t('m.attemptN', { n: a.attemptNumber })}{a.hintsUsed > 0 && ` · ${t('m.withHint')}`}{a.solutionShown && ` · ${t('m.withSolution')}`}</dd></div><div><dt>{t('m.timeSpent')}</dt><dd>{fmtDuration(a.activeMs)}</dd></div><div><dt>{t('m.when')}</dt><dd>{fmtDateTime(a.at)}</dd></div></dl>
+    <dl className="evidence"><div><dt>{t('m.studentAnswer')}</dt><dd>{a.answer ? <MathText>{a.answer}</MathText> : a.detail === 'dont-know' ? t('didNotKnow') : '—'}</dd></div><div><dt>{t('m.expected')}</dt><dd><MathText>{a.expected}</MathText></dd></div><div><dt>{t('result')}</dt><dd>{t(`corr_${a.correctness}`)}</dd></div><div><dt>{t('m.conditions')}</dt><dd>{t('m.attemptN', { n: a.attemptNumber })}{a.hintsUsed > 0 && ` · ${t('m.withHint')}`}{a.solutionShown && ` · ${t('m.withSolution')}`}</dd></div><div><dt>{t('m.hintsN')}</dt><dd>{a.hintsUsed}</dd></div><div><dt>{t('m.seenBefore')}</dt><dd>{earlier ? t('m.seenYes', { day: fmtDay(earlier.day) }) : t('m.no')}</dd></div><div><dt>{t('m.timeSpent')}</dt><dd>{fmtDuration(a.activeMs)}</dd></div><div><dt>{t('m.when')}</dt><dd>{fmtDateTime(a.at)}</dd></div><div><dt>{t('m.version')}</dt><dd>{a.questionId} · {a.questionVersion}</dd></div></dl>
     {a.reasoning && <Notice><strong>{t('m.reasoning')}</strong><p>{a.reasoning}</p></Notice>}{a.detail && a.detail !== 'dont-know' && <p className="small">{tx(`check_${a.detail}`)}</p>}
-    {view && <p className="mistake-why"><Icon name="hint" size={16} />{tx(`pattern_${view.pattern}`)}</p>}
+    {view && <p className="mistake-why"><Icon name="hint" size={16} />{tx(`pattern_${view.pattern}`)}</p>}{view && <WhyHelps category={view.category} />}
     <details><summary>{t('solution')}</summary><p className="math-line"><MathText>{a.snapshot.solution}</MathText></p></details>{g && <p className="mentor-note">{t(`grade_${g.verdict}`)}{g.comment && `${t('colon')}${g.comment}`}</p>}</div>;
 }
 /** Records a decision beside an open-ended answer. The learner's stored answer itself never changes. */

@@ -19,7 +19,7 @@ export default function AssignmentPage() {
 }
 function AssignmentView({ a }: { a: Assignment }) {
   const { content, store, data, progress, today, mentor } = useStudent(), saved = data.assignmentProgress.find((p) => p.assignmentId === a.id), learn = a.type === 'learn', silent = a.type === 'assessment' || (a.type === 'review' && a.questionIds.some((q) => content.question.get(q)?.pool === 'review'));
-  const known = useMemo(() => a.questionIds.filter((q) => content.question.has(q)), [a, content]), done = useMemo(() => assignmentAttempts(a, data.attempts), [a, data.attempts]);
+  const known = useMemo(() => { const have = new Set(assignmentAttempts(a, data.attempts).map((x) => x.questionId)); return a.questionIds.filter((q) => content.question.has(q) && (!content.quarantined.has(q) || have.has(q))); }, [a, content, data.attempts]), done = useMemo(() => assignmentAttempts(a, data.attempts), [a, data.attempts]);
   // A topic counts as learnt here once its explanation was read and its practice is complete.
   const learnt = learn ? a.lessonIds.filter((l) => reached(progress.states.get(l), 'practiced')).length : 0, completed = learn ? learnt : done.length, total = learn ? a.lessonIds.length : known.length;
   const { run, save, restart } = useRun(`assignment:${a.id}:${hash(a.questionIds.join())}`, () => { const have = new Set(assignmentAttempts(a, store.getData().attempts).map((x) => x.questionId)); return known.filter((q) => !have.has(q)); }, a.id);

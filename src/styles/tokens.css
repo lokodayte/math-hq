@@ -1,0 +1,40 @@
+/*
+ * Math HQ design tokens. Every colour in the application comes from here; see docs/DESIGN_SYSTEM.md.
+ * Forest green leads, terracotta marks "you are here", gold means "come back to this", and stone and paper carry the page.
+ */
+:root {
+  color-scheme: light;
+  --background: #FAF8F0; --surface: #FFFEFA; --surface-secondary: #EEEBDC;
+  --primary: #254D39; --primary-hover: #1C3D2C; --primary-soft: #DDE8D5;
+  --accent: #D96C36; --accent-strong: #994623; --accent-soft: #F5DEC8;
+  --gold: #F2C66D; --gold-soft: #F3E6C9; --sage: #829C74;
+  --text: #292E27; --text-secondary: #62675D; --border: #E0DDD0;
+  --success: #346B47; --warning: #916019; --danger: #A43E32;
+
+  /* Derived: text on filled surfaces, control outlines, and the darker gold needed for text on gold-soft. */
+  --on-primary: #FFFEFA; --border-strong: #868878; --warning-text: #7A4F12; --focus: #994623; --elevation: 0 1px 2px rgb(41 46 39 / .05), 0 8px 24px rgb(41 46 39 / .07); --veil: rgb(41 46 39 / .46);
+  --stone: #D8CFB8; --stone-dark: #B9AC8E; --snow: #FFFEFA; --sky: #F3E6C9; --forest: #254D39; --forest-line: #3A6650; --on-forest: #FAF8F0;
+  /* Charts: one ordered green ramp for how far a topic has come, and two fixed series colours. */
+  --level-mastered: #254D39; --level-proficient: #4F8061; --level-practiced: #8FB18B; --level-learning: #C6D8BB; --level-needs: #E0A03C; --level-none: #E4E0D0;
+  --series-1: #1E6E42; --series-2: #D3722B; --grid: #E6E2D4;
+  /* Inside mathematical figures only; blue separates a second object from the green one. */
+  --figure-a: #346B47; --figure-b: #D96C36; --figure-c: #3F7391; --figure-d: #C99A2E;
+
+  --radius-s: 8px; --radius: 12px; --radius-l: 18px;
+  --sans: 'Noto Sans Variable', 'Noto Sans Armenian Variable', system-ui, sans-serif; --serif: 'Noto Serif Armenian Variable', 'Noto Sans Variable', Georgia, serif;
+}
+/* Dusk over the same landscape: chosen colours, not an inversion. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #1C211C; --surface: #252B25; --surface-secondary: #2F362E;
+  --primary: #A9CDA9; --primary-hover: #C2DEC0; --primary-soft: #33483A;
+  --accent: #E88A57; --accent-strong: #F2AC85; --accent-soft: #4E3223;
+  --gold: #E6BE6C; --gold-soft: #443A24; --sage: #94AD87;
+  --text: #EFECE0; --text-secondary: #BABDAE; --border: #3D453C;
+  --success: #92CDA0; --warning: #E8BB6B; --danger: #F0A093;
+  --on-primary: #17251C; --border-strong: #88917F; --warning-text: #EBC47F; --focus: #F2AC85; --elevation: 0 1px 2px rgb(0 0 0 / .3); --veil: rgb(10 13 10 / .62);
+  --stone: #4B4C3F; --stone-dark: #6A6853; --snow: #E9E5D6; --sky: #343A2E; --forest: #16261D; --forest-line: #294236; --on-forest: #E9EDDF;
+  --level-mastered: #CDE5C9; --level-proficient: #94C29A; --level-practiced: #62906D; --level-learning: #426049; --level-needs: #CC9239; --level-none: #363D35;
+  --series-1: #56B476; --series-2: #C25E2C; --grid: #394038;
+  --figure-a: #8AC79A; --figure-b: #E88A57; --figure-c: #7FB3CE; --figure-d: #E6BE6C;
+}

@@ -80,6 +80,15 @@ export class SyncEngine {
       if (code !== 'network') console.warn('synchronization failed', e);
     }
   }
+  /** Sends only drawings the learner attached to a message; a refused one is dropped so that it cannot hold up anything else. */
+  private async sendDrawings(): Promise<void> {
+    for (;;) {
+      const [next, ...rest] = (await this.store.getLocal<{ messageId: string; drawing: unknown }[]>('shares')) ?? [];
+      if (!next) return;
+      try { await rpc('share_drawing', { p_message: next.messageId, p_drawing: next.drawing }); } catch (e) { if (!(e instanceof CloudError) || e.code === 'network' || e.code === 'auth') throw e; console.warn('the drawing was refused', e.code); }
+      await this.store.setLocal('shares', rest.length ? rest : undefined);
+    }
+  }
   private async exchange(): Promise<void> {
     await this.store.flushWrites();
     for (;;) {
@@ -90,6 +99,7 @@ export class SyncEngine {
       items.forEach((item, i) => { const x = r.results[i]!; if (x.status === 'rejected') rejected.push({ seq: item.seq!, error: x.error ?? 'unknown' }); else done.push(item.seq!); });
       await this.store.settleOutbox(done, rejected);
     }
+    await this.sendDrawings();
     let cursor = (await this.store.getLocal<{ a: number; e: number }>('cursor')) ?? { a: 0, e: 0 };
     for (let first = true; ; first = false) {
       const p = await pull(this.userId, first ? Math.max(0, cursor.a - OVERLAP) : cursor.a, first ? Math.max(0, cursor.e - OVERLAP) : cursor.e);

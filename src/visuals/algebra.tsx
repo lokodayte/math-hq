@@ -1,0 +1,63 @@
+import { useState } from 'react';
+import { t } from '../i18n/index.ts';
+import { Board, coef, curve, dragHint, Lab, n, Options, Plane, S, signed, T, useKnobs } from './kit.tsx';
+import { linearGreater, meet, quadGreater, quadratic, type Pt } from './math.ts';
+
+function Balance() {
+  const [{ x, k, b }, ui] = useKnobs({ x: ['x', 0, 8, 0.5, 2], k: [t('lab_coefficient'), 1, 4, 1, 2], b: [t('lab_constant'), 0, 5, 1, 3] }), target = 11, left = k * x + b, tilt = Math.max(-9, Math.min(9, (left - target) * 1.2));
+  const mass = (count: number, cls: string, text: string) => Array.from({ length: count }, (_, i) => <g key={cls + i}><rect x={2 + (i % 5) * 25} y={-24 - Math.floor(i / 5) * 25} width={22} height={22} rx={3} className={cls} /><T x={13 + (i % 5) * 25} y={-8 - Math.floor(i / 5) * 25} c="v-in">{text}</T></g>);
+  return <Lab controls={ui} formula={`${coef(k, 'x')} + ${b} ${left === target ? '=' : left < target ? '<' : '>'} ${target}`} say={left === target ? t('lab_balance_equal', { k, b, x: n(x), target }) : t('lab_balance_say', { x: n(x), left: n(left), target })} picture={<Board h={190} label={t('lab_balance')}><path d="M230 100v72M190 174h80" className="v-axis" /><g transform={`rotate(${-tilt} 230 100)`}><path d="M80 100h300" className="v-arc" /><g transform="translate(20 100)"><path d="M0 0h140" className="v-axis" />{mass(k, 'v-a', 'x')}<g transform="translate(0 -26)">{mass(b, 'v-c', '1')}</g></g><g transform="translate(300 100)"><path d="M0 0h140" className="v-axis" />{mass(target, 'v-c', '1')}</g></g></Board>} />;
+}
+function Tiles() {
+  const [{ a, b }, ui] = useKnobs({ a: ['a', 0, 6, 1, 2], b: ['b', 0, 6, 1, 3] }), X = 96, s = 22, L = X + a * s, H = X + b * s, ox = 34, oy = 30;
+  return <Lab controls={ui} formula={`(x + ${a})(x + ${b}) = x²${a + b ? ` + ${coef(a + b, 'x')}` : ''}${a * b ? ` + ${a * b}` : ''}`} say={t('lab_tiles_say', { a, b, s: a + b, p: a * b })} picture={<Board w={280} h={270} label={t('lab_tiles')}><rect x={ox} y={oy} width={X} height={X} className="v-a" /><T x={ox + X / 2} y={oy + X / 2 + 6} c="v-in big">x²</T>{Array.from({ length: a }, (_, i) => <rect key={i} x={ox + X + i * s} y={oy} width={s} height={X} className="v-d" />)}{Array.from({ length: b }, (_, i) => <rect key={i} x={ox} y={oy + X + i * s} width={X} height={s} className="v-d" />)}{Array.from({ length: a * b }, (_, i) => <rect key={i} x={ox + X + (i % a) * s} y={oy + X + Math.floor(i / a) * s} width={s} height={s} className="v-b" />)}<T x={ox + L / 2} y={20}>{`x + ${a}`}</T><text transform={`translate(20 ${oy + H / 2}) rotate(-90)`} textAnchor="middle" className="v-text">{`x + ${b}`}</text></Board>} />;
+}
+function Point() {
+  const [p, set] = useState<Pt>({ x: 3, y: -2 }), where = p.x === 0 && p.y === 0 ? t('lab_origin') : p.x === 0 ? t('lab_onY') : p.y === 0 ? t('lab_onX') : t('lab_quadrant', { q: p.x > 0 ? (p.y > 0 ? 'I' : 'IV') : p.y > 0 ? 'II' : 'III' });
+  return <Lab controls={dragHint()} formula={`A(${n(p.x)}; ${n(p.y)})`} say={t('lab_point_say', { x: n(p.x), y: n(p.y), where })} picture={<Plane label={t('lab_point')} handles={[{ ...p, name: 'A' }]} onMove={(_, q) => set(q)}>{({ sx, sy }) => <path d={`M${sx(p.x)} ${sy(0)}V${sy(p.y)}H${sx(0)}`} className="v-dash" />}</Plane>} />;
+}
+function Linear() {
+  const [{ k, b }, ui] = useKnobs({ k: ['k', -4, 4, 0.5, 1], b: ['b', -5, 5, 1, 1] });
+  return <Lab controls={ui} formula={`y = ${k ? coef(k, 'x') : ''}${k ? (b ? ` ${signed(b)}` : '') : n(b)}`} say={t('lab_linear_say', { k: n(k), b: n(b), trend: t(k > 0 ? 'lab_rising' : k < 0 ? 'lab_falling' : 'lab_flat') })} picture={<Plane label={t('lab_linear')}>{(s) => <><path d={curve((x) => k * x + b, 6, s)} className="v-curve" /><path d={`M${s.sx(0)} ${s.sy(b)}H${s.sx(1)}V${s.sy(k + b)}`} className="v-dash" /><circle cx={s.sx(0)} cy={s.sy(b)} r={6} className="v-b" /></>}</Plane>} />;
+}
+const lineText = (k: number, b: number) => (k ? `${coef(k, 'x')}${b ? ` ${signed(b)}` : ''}` : n(b));
+function System() {
+  const [{ k, b, m, c }, ui] = useKnobs({ k: ['k₁', -3, 3, 0.5, 1], b: ['b₁', -5, 5, 1, 1], m: ['k₂', -3, 3, 0.5, -1], c: ['b₂', -5, 5, 1, 3] }), r = meet(k, b, m, c);
+  return <Lab controls={ui} formula={<><span className="key-green">y = {lineText(k, b)}</span><br /><span className="key-amber">y = {lineText(m, c)}</span></>} say={r.kind === 'one' ? t('lab_system_one', { x: n(r.x), y: n(r.y) }) : t(`lab_system_${r.kind}`)} picture={<Plane label={t('lab_system')}>{(s) => <><path d={curve((x) => k * x + b, 6, s)} className="v-curve" /><path d={curve((x) => m * x + c, 6, s)} className={r.kind === 'many' ? 'v-line-b dashed' : 'v-line-b'} />{r.kind === 'one' && <circle cx={s.sx(r.x)} cy={s.sy(r.y)} r={7} className="v-c" />}</>}</Plane>} />;
+}
+function Parabola() {
+  const [{ a, h, k }, ui] = useKnobs({ a: ['a', -3, 3, 0.5, 1], h: ['h', -4, 4, 1, 1], k: ['k', -5, 5, 1, -2] }), roots = a ? quadratic(a, -2 * a * h, a * h * h + k).roots : [];
+  return <Lab controls={ui} formula={`y = ${a === 1 ? '' : a === -1 ? '−' : n(a)}(x ${h < 0 ? `+ ${-h}` : `− ${h}`})² ${signed(k)}`} say={a === 0 ? t('lab_parabola_flat', { k: n(k) }) : <>{t('lab_parabola_say', { h: n(h), k: n(k), dir: t(a > 0 ? 'lab_up' : 'lab_down') })} {roots.length ? t('lab_zeros', { list: roots.map((x) => n(x)).join('; ') }) : t('lab_noZeros')}</>} picture={<Plane label={t('lab_parabola')}>{(s) => <><path d={`M${s.sx(h)} 0V${S}`} className="v-dash" /><path d={curve((x) => a * (x - h) ** 2 + k, 6, s)} className="v-curve" />{roots.map((x) => <circle key={x} cx={s.sx(x)} cy={s.sy(0)} r={5} className="v-c" />)}{a !== 0 && <circle cx={s.sx(h)} cy={s.sy(k)} r={6} className="v-b" />}</>}</Plane>} />;
+}
+function Discriminant() {
+  const [{ a, b, c }, ui] = useKnobs({ a: ['a', -3, 3, 1, 1], b: ['b', -6, 6, 1, -2], c: ['c', -6, 6, 1, -3] }, (v) => ({ ...v, a: v.a || 1 })), { d, roots } = quadratic(a, b, c), g = quadGreater(a, b, c), [r1, r2] = roots.map((x) => n(x));
+  const line = (from: number, to: number) => <path key={from} d={`M${from} ${S / 2}H${to}`} className="v-solution" />;
+  return <Lab controls={ui} formula={<>{coef(a, 'x²')}{b ? ` ${b < 0 ? '−' : '+'} ${coef(Math.abs(b), 'x')}` : ''}{c ? ` ${signed(c)}` : ''} &gt; 0</>} say={<>{t(d > 0 ? 'lab_disc_two' : d === 0 ? 'lab_disc_one' : 'lab_disc_none', { d, r1: r1 ?? '', r2: r2 ?? '' })} {t(`lab_quad_${g}`, { r1: r1 ?? '', r2: r2 ?? '' })}</>} picture={<Plane label={t('lab_quadineq')}>{(s) => <><path d={curve((x) => a * x * x + b * x + c, 6, s)} className="v-curve" />{g === 'all' || g === 'except' ? line(0, S) : g === 'between' ? line(s.sx(roots[0]!), s.sx(roots[1]!)) : g === 'outside' ? [line(0, s.sx(roots[0]!)), line(s.sx(roots[1]!), S)] : null}{roots.map((x) => <circle key={x} cx={s.sx(x)} cy={s.sy(0)} r={6} className="v-hole" />)}</>}</Plane>} />;
+}
+function Inequality() {
+  const [{ k, b }, ui] = useKnobs({ k: ['k', -4, 4, 1, 2], b: ['b', -8, 8, 1, -6] }), r = linearGreater(k, b), x = (v: number) => 230 + v * 26, end = 'at' in r ? Math.max(-8.5, Math.min(8.5, r.at)) : 0;
+  return <Lab controls={ui} formula={<>{k ? `${coef(k, 'x')}${b ? ` ${signed(b)}` : ''}` : n(b)} &gt; 0</>} say={'at' in r ? t(r.kind === 'right' ? 'lab_ineq_right' : 'lab_ineq_left', { at: n(r.at) }) : t(`lab_ineq_${r.kind}`)} picture={<Board h={110} label={t('lab_inequality')}><path d="M8 60H452M446 55l6 5-6 5" className="v-axis" />{Array.from({ length: 17 }, (_, i) => i - 8).map((v) => <g key={v}><path d={`M${x(v)} 55v10`} className="v-axis" /><T x={x(v)} y={86} c="v-tick">{n(v)}</T></g>)}{r.kind !== 'none' && <path d={r.kind === 'all' ? 'M10 60H440' : r.kind === 'right' ? `M${x(end)} 60H440` : `M${x(end)} 60H10`} className="v-solution" />}{'at' in r && <circle cx={x(end)} cy={60} r={7} className="v-hole" />}</Board>} />;
+}
+function Absolute() {
+  const [{ a, d }, ui] = useKnobs({ a: ['a', -4, 4, 1, 1], d: ['c', -1, 5, 1, 3] }), x = (v: number) => 230 + v * 23, ok = d >= 0;
+  return <Lab controls={ui} formula={`|x ${a < 0 ? `+ ${-a}` : `− ${a}`}| = ${n(d)}`} say={d < 0 ? t('lab_abs_none') : d === 0 ? t('lab_abs_one', { a: n(a) }) : t('lab_abs_two', { a: n(a), d, l: n(a - d), r: n(a + d) })} picture={<Board h={120} label={t('lab_abs')}><path d="M8 70H452M446 65l6 5-6 5" className="v-axis" />{Array.from({ length: 19 }, (_, i) => i - 9).map((v) => <g key={v}><path d={`M${x(v)} 65v10`} className="v-axis" /><T x={x(v)} y={96} c="v-tick">{n(v)}</T></g>)}{ok && d > 0 && [-1, 1].map((k) => <g key={k}><path d={`M${x(a)} 60Q${x(a + (k * d) / 2)} 26 ${x(a + k * d)} 60`} className="v-arc" /><T x={x(a + (k * d) / 2)} y={36}>{d}</T></g>)}<circle cx={x(a)} cy={70} r={6} className="v-a" />{ok && [...new Set([a - d, a + d])].map((v) => <circle key={v} cx={x(v)} cy={70} r={7} className="v-b" />)}</Board>} />;
+}
+const BASES = { square: (x: number) => x * x, root: (x: number) => (x < 0 ? NaN : Math.sqrt(x)), abs: Math.abs, inverse: (x: number) => (Math.abs(x) < 1e-9 ? NaN : 1 / x) };
+function Transformations() {
+  const [f, setF] = useState<keyof typeof BASES>('square'), [{ a, h, k }, ui] = useKnobs({ a: ['a', -3, 3, 0.5, 1], h: ['h', -4, 4, 1, 2], k: ['k', -4, 4, 1, 1] }), g = BASES[f], name = { square: 'x²', root: '√x', abs: '|x|', inverse: '1/x' };
+  const moves = [h && t(h > 0 ? 'lab_tr_right' : 'lab_tr_left', { v: Math.abs(h) }), Math.abs(a) !== 1 && a !== 0 && t(Math.abs(a) > 1 ? 'lab_tr_stretch' : 'lab_tr_shrink', { v: n(Math.abs(a)) }), a < 0 && t('lab_tr_flip'), k && t(k > 0 ? 'lab_tr_up' : 'lab_tr_down', { v: Math.abs(k) })].filter(Boolean);
+  return <Lab controls={<><Options label={t('lab_function')} value={f} onChange={setF} options={(Object.keys(BASES) as (keyof typeof BASES)[]).map((x) => [x, name[x]])} />{ui}</>} formula={`y = a·f(x − h) + k, f(x) = ${name[f]}`} say={a === 0 ? t('lab_tr_zero', { k: n(k) }) : moves.length ? t('lab_tr_say', { list: moves.join(', ') }) : t('lab_tr_same')} picture={<Plane label={t('lab_transform')}>{(s) => <><path d={curve(g, 6, s)} className="v-dash" /><path d={curve((x) => a * g(x - h) + k, 6, s)} className="v-curve" /></>}</Plane>} />;
+}
+function Polynomial() {
+  const [{ a, p, q, r }, ui] = useKnobs({ a: ['a', -1, 1, 0.25, 0.25], p: ['x₁', -5, 5, 1, -3], q: ['x₂', -5, 5, 1, 1], r: ['x₃', -5, 5, 1, 4] }, (v) => ({ ...v, a: v.a || 0.25 })), f = (x: number) => a * (x - p) * (x - q) * (x - r), roots = [...new Set([p, q, r])].sort((x, y) => x - y), times = (x: number) => [p, q, r].filter((v) => v === x).length, part = (v: number) => (v === 0 ? 'x' : `(x ${v < 0 ? `+ ${-v}` : `− ${v}`})`);
+  return <Lab controls={ui} formula={`y = ${n(a)}·${part(p)}${part(q)}${part(r)}`} say={<>{t('lab_poly_say', { list: roots.map((x) => n(x)).join('; '), left: t(a > 0 ? 'lab_down' : 'lab_up'), right: t(a > 0 ? 'lab_up' : 'lab_down') })}{roots.some((x) => times(x) === 2) && ` ${t('lab_poly_double', { x: n(roots.find((x) => times(x) === 2)!) })}`}</>} picture={<Plane label={t('lab_poly')}>{(s) => <><path d={curve(f, 6, s, -6, 6, 600)} className="v-curve" />{roots.map((x) => <circle key={x} cx={s.sx(x)} cy={s.sy(0)} r={6} className="v-b" />)}</>}</Plane>} />;
+}
+function Exponential() {
+  const [{ a, x0 }, ui] = useKnobs({ a: ['a', 0.25, 4, 0.25, 2], x0: ['x', -4, 4, 0.5, 2] }), y = a ** x0;
+  return <Lab controls={ui} formula={`y = ${n(a)}ˣ`} say={<>{t(a > 1 ? 'lab_exp_grow' : a < 1 ? 'lab_exp_fall' : 'lab_exp_one', { a: n(a) })} {t('lab_exp_at', { a: n(a), x: n(x0), y: n(y, 3) })}</>} picture={<Plane label={t('lab_exp')}>{(s) => <><path d={curve((x) => a ** x, 6, s, -6, 6, 600)} className="v-curve" /><circle cx={s.sx(0)} cy={s.sy(1)} r={5} className="v-c" /><path d={`M${s.sx(x0)} ${s.sy(0)}V${s.sy(y)}H${s.sx(0)}`} className="v-dash" /><circle cx={s.sx(x0)} cy={s.sy(y)} r={6} className="v-b" /></>}</Plane>} />;
+}
+function Logarithm() {
+  const [{ a, x0 }, ui] = useKnobs({ a: ['a', 0.25, 4, 0.25, 2], x0: ['x', 0.25, 6, 0.25, 4] }), y = a === 1 ? NaN : Math.log(x0) / Math.log(a);
+  return <Lab controls={ui} formula={a === 1 ? 'a ≠ 1' : `log${n(a)}(${n(x0)}) = ${n(y, 3)}`} say={a === 1 ? t('lab_log_one') : t('lab_log_say', { a: n(a), x: n(x0), y: n(y, 3) })} picture={<Plane label={t('lab_log')}>{(s) => <><path d={`M${s.sx(-6)} ${s.sy(-6)}L${s.sx(6)} ${s.sy(6)}`} className="v-dash" />{a !== 1 && <><path d={curve((x) => a ** x, 6, s, -6, 6, 600)} className="v-line-b thin" /><path d={curve((x) => (x > 0 ? Math.log(x) / Math.log(a) : NaN), 6, s, -6, 6, 1200)} className="v-curve" /><circle cx={s.sx(x0)} cy={s.sy(y)} r={6} className="v-b" /></>}</>}</Plane>} />;
+}
+export default { balance: Balance, tiles: Tiles, point: Point, linear: Linear, system: System, parabola: Parabola, quadineq: Discriminant, inequality: Inequality, abs: Absolute, transform: Transformations, poly: Polynomial, exp: Exponential, log: Logarithm };

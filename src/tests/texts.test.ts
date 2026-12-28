@@ -27,10 +27,9 @@ const families: Record<string, readonly string[]> = {
 families['ivWhy_'] = families['iv_']!; families['recWhy_'] = families['rec_']!;
 const learnerOnly: Record<string, readonly string[]> = {
   'statusMeans_': ['notStarted', 'learning', 'needsPractice', 'practiced', 'proficient', 'mastered'], 'track_': ['common', 'standard', 'advanced', 'placement-unverified'], 'import_': ['too-large', 'not-json', 'wrong-file', 'newer-version', 'damaged', 'invalid-record'],
-  'task_': ['review', 'refresh', 'explain', 'practice', 'check', 'assignment'], 'purpose_': ['due-review', 'refresh', 'foundation', 'continue', 'weak-prerequisite', 'school', 'mentor-priority', 'mentor-assignment', 'exam-prep'],
+  'purposeLong_': ['due-review', 'refresh', 'foundation', 'continue', 'weak-prerequisite', 'school', 'mentor-priority', 'mentor-assignment', 'exam-prep'],
   'link_': [...new Set([...readFileSync('supabase/migrations/20261227000003_functions.sql', 'utf8').matchAll(/'reason', '(\w+)'|o_reason := '(\w+)'/g)].map((m) => (m[1] ?? m[2])!))],
 };
-learnerOnly['purposeLong_'] = learnerOnly['purpose_']!;
 const keys = (f: Record<string, readonly string[]>) => Object.entries(f).flatMap(([p, l]) => l.map((k) => p + k));
 
 describe('interface texts', () => {

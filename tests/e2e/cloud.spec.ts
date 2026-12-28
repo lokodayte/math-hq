@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Browser, expect, type Page, test } from '@playwright/test';
+import { auditPage } from '../support/audit-page.ts';
 import { totp } from '../support/supabase-emulator.ts';
 import { answer, API, api, CLOUD, EN, go, guard, lessons, noOverflow, onboard, sql, T } from './helpers.ts';
 
@@ -128,28 +129,41 @@ test('mentor second factor: set up, then required at the next sign-in', async ({
   const third = await (await browser.newContext()).newPage(); await third.goto(CLOUD); await third.getByRole('button', { name: T.forgot! }).click(); await third.getByLabel(T.email!).fill(mentor.email); await third.getByRole('button', { name: T.sendReset! }).click(); await expect(third.getByText(T.resetSent!)).toBeVisible();
   await third.goto((await api<{ email: string; link: string }[]>('/__test/outbox')).filter((x) => x.email === mentor.email).at(-1)!.link); await third.getByLabel(T.mfaCode!).fill(totp(secret)); await third.getByRole('button', { name: T.confirm! }).click(); await expect(third.getByRole('heading', { name: T.newPassword! })).toBeVisible();
 });
-test('every mentor page is clean in both languages, on phone and desktop', async ({ browser }) => {
+test('every mentor page is clean and accessible in both languages, on phone and desktop', async ({ browser }) => {
   const [mentor, student] = await Promise.all([person('mentor'), person('student')]); await link(mentor, student);
   const { page: s } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/lesson/n5-fadd/3', CLOUD); await answer(s); await s.locator('.fb-good .btn-primary').click(); await answer(s, false); await synced(s);
   const { page, problems } = await device(browser, mentor); await expect(page).toHaveURL(/overview/);
   for (const [dict, lang, width] of [[T, 'hy', 1280], [EN, 'en', 360]] as const) {
     await page.setViewportSize({ width, height: 800 });
     if (lang === 'en') { await go(page, '/mentor/settings', CLOUD); await page.getByRole('radio').nth(1).click(); await expect(page.getByRole('heading', { level: 1, name: EN['m.settings']! })).toBeVisible(); }
-    for (const [r, key] of [['overview', ''], ['activity', 'm.activity'], ['map', ''], ['mistakes', 'm.mistakes'], ['assignments', 'm.assignments'], ['assessments', 'm.assessments'], ['planner', ''], ['reports', 'm.reports'], ['messages', 'm.messages']] as const) {
+    for (const [r, key] of [['overview', ''], ['activity', 'm.activity'], ['map', ''], ['map?view=links&lesson=n5-fadd', ''], ['map?view=grades', ''], ['mistakes', 'm.mistakes'], ['assignments', 'm.assignments'], ['assessments', 'm.assessments'], ['planner', ''], ['reports', 'm.reports'], ['messages', 'm.messages']] as const) {
       await go(page, at(student, r), CLOUD); await expect(page.locator('#main h1')).toHaveText(key ? dict[key]! : /./); await noOverflow(page, `${r} ${lang}`); expect(await page.locator('#main').innerText()).not.toMatch(/undefined|NaN|\[object|\{\w+\}/);
     }
   }
   await go(page, '/mentor/activity', CLOUD); await expect(page).toHaveURL(new RegExp(`${student.id}/overview`)); expect(problems).toEqual([]);
+  const audit: Record<string, string[]> = {}; for (const width of [390, 1280]) { await page.setViewportSize({ width, height: 860 }); for (const r of ['overview', 'activity', 'map?view=links&lesson=n5-fadd', 'mistakes', 'assignments', 'assessments', 'planner', 'reports', 'messages']) { await go(page, at(student, r), CLOUD); await expect(page.locator('#main h1').first()).toBeVisible(); const p = await auditPage(page); if (p.length) audit[`${r} ${width}`] = p; } }
+  expect(audit).toEqual({});
 });
 test('planner changes reach the student with the reason', async ({ browser }) => {
   const [mentor, student] = await Promise.all([person('mentor'), person('student')]); await link(mentor, student);
   const { page: s } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/', CLOUD); const { page: m } = await device(browser, mentor); await expect(m).toHaveURL(/overview/); await go(m, at(student, 'planner'), CLOUD);
   await m.locator('#main input[type=number]').first().fill('45'); await m.locator('#main textarea').last().fill('Test reason'); await m.getByRole('button', { name: T['m.savePlan']! }).click();
-  await expect(s.locator('#main')).toContainText('Test reason'); await expect(s.locator('#main')).toContainText('45');
+  await expect(s.locator('#main')).toContainText('Test reason'); await go(s, '/settings', CLOUD); await expect(s.getByRole('radio', { name: T.minutesN!.replace('{n}', '45') })).toBeChecked();
+});
+test('a scratchpad reaches the mentor only when the learner attaches it, and can be taken back', async ({ browser }) => {
+  const [mentor, other, student] = await Promise.all([person('mentor'), person('mentor'), person('student')]), { m: jwt } = await link(mentor, student), stranger = await token(other);
+  const { page: s, problems: ps } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/lesson/n4-part/3', CLOUD); await s.locator('.pad-toggle').click(); const sheet = s.locator('.pad-page.live'); await sheet.scrollIntoViewIfNeeded();
+  const r = (await sheet.boundingBox())!; await s.mouse.move(r.x + 40, r.y + 40); await s.mouse.down(); await s.mouse.move(r.x + 160, r.y + 90); await s.mouse.up(); await expect(sheet).toHaveAttribute('aria-label', T.padPage!.replace('{n}', '1'));
+  const rows = async () => Number((await sql<{ n: string }>(`select count(*) n from public.shared_drawings where student_id = '${student.id}'`))[0]!.n), ask = async (attach: boolean, text: string) => { await s.getByRole('button', { name: T.askMentor! }).click(); const d = s.getByRole('dialog'); await d.getByLabel(T.messageOptional!).fill(text); const box = d.getByRole('switch').or(d.getByRole('checkbox')); await expect(box).not.toBeChecked(); if (attach) await box.check(); await d.locator('.btn-primary').click(); await expect(d).toHaveCount(0); await synced(s); };
+  await ask(false, 'without the page'); await expect.poll(async () => (await sql(`select id from public.educational_messages where student_id = '${student.id}'`)).length).toBe(1); expect(await rows()).toBe(0);
+  await ask(true, 'with the page'); await expect.poll(rows).toBe(1); const id = (await sql<{ message_id: string }>(`select message_id from public.shared_drawings where student_id = '${student.id}'`))[0]!.message_id;
+  expect((await rpc<{ items: unknown[] }>(jwt, 'get_drawing', { p_message: id })).body.items).toHaveLength(1); expect((await rpc(stranger, 'get_drawing', { p_message: id })).body).toBeNull(); expect((await rpc(null, 'get_drawing', { p_message: id })).status).not.toBe(200);
+  const { page: m, problems: pm } = await device(browser, mentor); await expect(m).toHaveURL(/overview/); await go(m, at(student, 'messages'), CLOUD); await expect(m.locator('.shared-drawing')).toHaveCount(1); await m.locator('.shared-drawing .btn').first().click(); await expect(m.getByRole('dialog').locator('.pad-page path')).toHaveCount(1); await m.keyboard.press('Escape');
+  await go(s, '/messages', CLOUD); await s.getByRole('button', { name: T.padWithdraw! }).click(); await expect.poll(rows).toBe(0); expect((await rpc(jwt, 'get_drawing', { p_message: id })).body).toBeNull(); expect([...ps, ...pm]).toEqual([]);
 });
 test('a test account can export and delete itself', async ({ browser }) => {
   const student = await person('student'), { page } = await device(browser, student); await onboard(page, CLOUD); await go(page, '/lesson/n4-part/3', CLOUD); await answer(page); await synced(page); await go(page, '/account', CLOUD);
-  const file = page.waitForEvent('download'); await page.getByRole('button', { name: T.exportAccount! }).click(); expect(readFileSync((await (await file).path())!, 'utf8')).toContain('n4-part');
+  const file = page.waitForEvent('download'); await page.getByRole('button', { name: T.exportAccount! }).click(); expect(readFileSync((await (await file).path())!, 'utf8')).toMatch(/n4-part[\s\S]*"sharedDrawings"/);
   await page.getByRole('button', { name: T.deleteAccount!, exact: true }).click(); await page.getByLabel(T.typeEmail!).fill(student.email); await page.getByRole('dialog').getByRole('button', { name: T.deleteForever! }).click(); await expect(page.getByLabel(T.password!, { exact: true })).toBeVisible();
   expect(await answers(student)).toBe(0); expect(await sql(`select id from auth.users where id = '${student.id}'`)).toHaveLength(0);
 });

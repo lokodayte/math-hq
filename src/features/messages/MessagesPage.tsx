@@ -1,36 +1,50 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useAccount } from '../../cloud/account.tsx';
 import { rpc } from '../../cloud/client.ts';
 import { useStudent } from '../../app/student.tsx';
 import { MathText } from '../../components/MathText.tsx';
 import { QUICK_KINDS, useSendMessage } from '../../components/Help.tsx';
-import { Button, ButtonLink, Empty, PageHead } from '../../components/ui.tsx';
+import { DrawingView } from '../../components/Scratchpad.tsx';
+import { Button, ButtonLink, Dialog, Empty, PageHead } from '../../components/ui.tsx';
 import type { Content } from '../../data/content.ts';
+import { readDrawing, type Drawing } from '../../domain/drawing.ts';
 import type { Message, Notification, StudentData } from '../../domain/types.ts';
 import { fmtDateTime, fmtDay, t, tx } from '../../i18n/index.ts';
 
-export function Thread({ messages, me, names, timeZone, content, data, lessonPath }: { messages: Message[]; me: string; names: (id: string) => string; timeZone?: string; content: Content; data: StudentData; lessonPath: (id: string) => string }) {
+export function Thread({ messages, me, names, timeZone, content, data, lessonPath, drawings, onWithdraw, actions }: { actions?: (m: Message) => ReactNode; messages: Message[]; me: string; names: (id: string) => string; timeZone?: string; drawings?: Set<string>; onWithdraw?: (id: string) => void; content: Content; data: StudentData; lessonPath: (id: string) => string }) {
   const end = useRef<HTMLLIElement>(null);
   useEffect(() => { void end.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length]);
   return <ol className="thread" aria-label={t('messages')}>{messages.map((m) => { const q = m.questionId ? content.question.get(m.questionId) : null, a = m.attemptId ? data.attempts.find((x) => x.id === m.attemptId) : null;
     return <li key={m.id} className={m.senderId === me ? 'mine' : ''}><p className="muted small">{names(m.senderId)} · {fmtDateTime(m.createdAt, timeZone)}</p>
       <div className="bubble">{m.kind !== 'text' && <p className="msg-kind">{tx(`msg_${m.kind}`)}</p>}{m.body && <p>{m.body}</p>}
-        {(m.lessonId || q) && <div className="msg-ref">{m.lessonId && <Link to={lessonPath(m.lessonId)}>{content.lesson.get(m.lessonId)?.title}</Link>}{q && <p className="math-line"><MathText>{q.question}</MathText></p>}{a && <p>{t('answerWas')}{t('colon')}<strong>{a.answer || '—'}</strong></p>}</div>}</div></li>; })}<li ref={end} aria-hidden="true" className="thread-end" /></ol>;
+        {(m.lessonId || q) && <div className="msg-ref">{m.lessonId && <Link to={lessonPath(m.lessonId)}>{content.lesson.get(m.lessonId)?.title}</Link>}{q && <p className="math-line"><MathText>{q.question}</MathText></p>}{a && <p>{t('answerWas')}{t('colon')}<strong>{a.answer || '—'}</strong></p>}</div>}{drawings?.has(m.id) && <SharedDrawing id={m.id} onWithdraw={onWithdraw} />}{actions?.(m)}</div></li>; })}<li ref={end} aria-hidden="true" className="thread-end" /></ol>;
+}
+/** Which messages of this learner carry a scratchpad page. The database answers only for people who may see it. */
+export function useDrawings(studentId: string | null, key: number): [Set<string>, () => void] {
+  const [ids, setIds] = useState<Set<string>>(new Set()), load = useCallback(() => { if (studentId && navigator.onLine) void rpc<string[]>('drawing_ids', { p_student: studentId }).then((x) => setIds(new Set(x)), () => {}); }, [studentId]);
+  useEffect(load, [load, key]);
+  return [ids, load];
+}
+function SharedDrawing({ id, onWithdraw }: { id: string; onWithdraw?: (id: string) => void }) {
+  const [open, setOpen] = useState(false), [d, setD] = useState<Drawing | null | 'failed'>(null);
+  const show = () => { setOpen(true); if (!d || d === 'failed') void rpc<unknown>('get_drawing', { p_message: id }).then((v) => setD(readDrawing(v) ?? 'failed'), () => setD('failed')); };
+  return <div className="shared-drawing"><Button small icon="pad-pen" onClick={show}>{t('padShow')}</Button>{onWithdraw && <Button small variant="quiet" onClick={() => onWithdraw(id)}>{t('padWithdraw')}</Button>}
+    <Dialog open={open} wide title={t('padShared')} onClose={() => setOpen(false)}>{d === 'failed' ? <p>{t('padUnavailable')}</p> : d ? <DrawingView items={d.items} label={t('padShared')} /> : <p className="muted">{t('loading')}</p>}</Dialog></div>;
 }
 export function Composer({ onSend, children }: { onSend: (text: string) => void; children?: ReactNode }) {
   const [text, setText] = useState('');
   return <form className="composer" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSend(text); setText(''); } }}>{children}<label className="sr-only" htmlFor="message">{t('writeMessage')}</label><textarea id="message" rows={2} maxLength={2000} value={text} placeholder={t('writeMessage')} onChange={(e) => setText(e.target.value)} /><Button type="submit" variant="primary" icon="send" disabled={!text.trim()}>{t('send')}</Button></form>;
 }
 export default function MessagesPage() {
-  const { content, data, mentor, userId } = useStudent(), account = useAccount(), send = useSendMessage();
+  const { content, data, mentor, userId } = useStudent(), account = useAccount(), send = useSendMessage(), [drawings, reload] = useDrawings(userId, data.messages.length);
   const unread = data.messages.filter((m) => m.senderId !== userId && !m.readAt).map((m) => m.id), key = unread.join();
   useEffect(() => { if (key && navigator.onLine) void rpc('mark_read', { p_messages: key.split(','), p_notifications: [] }).then(() => account.sync?.sync(), () => {}); }, [key, account.sync]);
   const names = new Map(account.me?.relationships.map((r) => [r.mentorId, r.name]));
   return <><PageHead title={t('messages')} lead={mentor ? t('messagesLead', { name: mentor.name || t('mentor') }) : undefined} />
     {!mentor && <Empty action={<ButtonLink to="/account">{t('mentorLink')}</ButtonLink>}>{t('noMentor')}</Empty>}
-    {data.messages.length > 0 && userId && <Thread messages={data.messages} me={userId} names={(id) => (id === userId ? t('you') : names.get(id) || t('mentor'))} timeZone={data.settings.timeZone} content={content} data={data} lessonPath={(id) => `/lesson/${id}`} />}
-    {mentor && <><div className="quick-kinds" role="group" aria-label={t('messageKind')}>{QUICK_KINDS.map((k) => <button key={k} type="button" onClick={() => send(k, '')}>{tx(`msg_${k}`)}</button>)}</div><Composer onSend={(text) => send('text', text)} /></>}</>;
+    {data.messages.length > 0 && userId && <Thread messages={data.messages} me={userId} names={(id) => (id === userId ? t('you') : names.get(id) || t('mentor'))} timeZone={data.settings.timeZone} drawings={drawings} onWithdraw={(id) => void rpc('withdraw_drawing', { p_message: id }).then(reload, () => {})} content={content} data={data} lessonPath={(id) => `/lesson/${id}`} />}
+    {mentor && <><div className="quick-kinds" role="group" aria-label={t('messageKind')}>{QUICK_KINDS.map((k) => <button key={k} type="button" onClick={() => void send(k, '')}>{tx(`msg_${k}`)}</button>)}</div><Composer onSend={(text) => void send('text', text)} /></>}</>;
 }
 /** Where a notification leads, and its text built from the stored kind rather than from server-supplied prose. */
 export function notificationPath(n: Notification, mentorView?: string): string {

@@ -1,38 +1,53 @@
 # Implementation status
 
-As of 27 December 2026. "Tested" means an automated test or a check in a real browser on this computer.
+Version 2, as of 27 December 2026. "Tested" means an automated test or a check in a real browser.
 
 ## Finished and tested
 
-**Student app (Armenian, no account needed):** first-run setup, daily plan with printable version, zoomable knowledge map with list view, all 136 lessons in five steps, diagnostic, reviews, mistakes, tests, library, glossary, progress, settings, sources. Exact question and half-typed answer survive a reload. Export, import and reset. Offline use and update message. Phone, tablet, desktop, light, dark, keyboard and reduced motion.
+**Learner (Armenian, no account needed)**
+- First steps with a revisitable choice of grade, goal, daily time and learning style; diagnostic with a first-week plan.
+- Home page with one main action, the day's road and the reason for it. A closing page says what was learnt today.
+- Knowledge map in four views: own journey, grades, whole map, connections of one topic.
+- All 136 lessons in five steps, with the learner's own earlier mistakes and the place of the topic in the whole.
+- Exercise workspace: hint, solved example, beginning of the solution and full solution, one at a time. After a full solution comes a different problem.
+- Scratchpad with pen, shapes, text, eraser, undo and redo. It stays on the device unless the learner attaches it to a help request, and can be taken back.
+- Laboratory of 58 figures, linked from 82 lessons ([list](docs/LABORATORY.md)).
+- Achievements only from stored answers. No streaks and no comparison with others.
+- Reviews after 1, 3, 7, 14, 30 and 60 days, tests, mistakes, glossary, export and import, offline use, light and dark themes.
 
-**Mentor workspace (Armenian and English):** overview with alerts, activity, map, mistakes and causes, assignments, assessments, planner, reports (CSV, JSON, print to PDF), messages, settings.
+**Mentor (Armenian and English)**
+- Overview, activity, shared map with layers and topic detail, mistakes with evidence and confidence, assignments, assessments, planner, messages.
+- Reports for a day, week, month or chosen dates. A weekly summary answers six questions and marks what is measured and what is estimated.
 
-**Accounts:** sign-in, password reset, two-step sign-in, invitation with guardian approval, revocation, sign-out on all devices, private copy removed on sign-out, export, retention, account deletion. Offline answers are queued and sent once.
+**Accounts:** sign-in, password reset, two-step sign-in, invitation with guardian approval, removal of access, export, retention, deletion.
 
-**Database:** three migrations with row-level access rules. Answers cannot be changed or deleted by a mentor.
+**Database:** four migrations with row-level access rules. A mentor cannot change or delete answers.
 
-## Test results
+## Test results on this computer
 
 | Check | Result |
 | --- | --- |
 | Lint, types, content files | pass |
-| Unit tests | 63 of 63 |
-| Database security tests | 28 of 28 |
-| Browser tests | 23 of 23 |
-| Supplied content files | unchanged (`docs/content-checksums.json`) |
+| Unit and database security tests | 173 of 173 (31 for the database) |
+| Browser tests in Chrome | 36 of 36 |
+| Generated answers recalculated | 2208 of 2208 match |
+| Supplied content files | unchanged |
+
+Firefox and WebKit run on GitHub with every push; see the [Actions page](https://github.com/lokodayte/math-hq/actions). What the tests cannot show: [docs/TESTING.md](docs/TESTING.md).
 
 ## Not done, needs the owner
 
-- **Accounts are off on the published site** (https://lokodayte.github.io/math-hq/) until a Supabase project is connected.
-- **No real Supabase project was used.** The migrations and access rules ran in a real Postgres engine inside the tests, and sign-in and live updates ran against a local stand-in. Repeat step 11 of [SUPABASE_SETUP.md](SUPABASE_SETUP.md) after connecting the real one.
+- **Accounts, the mentor workspace, messages and sharing are off on the published site** until a Supabase project is connected with [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
+- **No real Supabase project was used.** The access rules ran in a real Postgres engine, but sign-in, email and live updates ran against a local stand-in. Repeat step 11 of the setup after connecting the real one.
+- **A teacher should review the content.** 34 questions are withdrawn, 46 lessons cannot be confirmed for lack of questions, and 13 answers need a person to compare. See [CONTENT_ISSUES.md](CONTENT_ISSUES.md).
+- **A native speaker who teaches mathematics should review the Armenian**, including the interface wording written for this app.
 
 ## Known limits
 
-- The material is provisional and not checked against the complete 2026 programme. 45 lessons have no independent-check evidence. See [CONTENT_ISSUES.md](CONTENT_ISSUES.md).
-- A native speaker who teaches mathematics should review the Armenian, including the interface wording written for this app.
+- The material is not checked against the complete 2026 state programme.
+- 54 lessons have no interactive figure.
 - The guardian PIN records agreement; it does not prove identity.
-- Two-step sign-in is recommended to the mentor and enforced by the database only after it is turned on.
-- The mentor's alert thresholds are kept in one browser. Date pickers in mentor pages follow the browser's language.
-- Causes of mistakes are rule-based guesses, labelled with a confidence level; the mentor can correct them.
-- Browser tests used Google Chrome only. Safari, Firefox and real phones were not tested.
+- Two-step sign-in is recommended to the mentor and enforced only after it is turned on.
+- The mentor's alert thresholds and theme are kept in one browser. Date pickers follow the browser's language.
+- Causes of mistakes are rule-based guesses with a confidence level; the mentor can correct them.
+- Real phones, Safari itself and screen readers were not tested.

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useStudent } from '../../app/student.tsx';
+import { Panorama } from '../../art/scenes.tsx';
 import { AnswerReview, Runner, toResult, useRun, type Run } from '../../components/Runner.tsx';
 import { Button, ButtonLink, Notice, PageHead, Section } from '../../components/ui.tsx';
 import { nextDiagnostic, type DiagnosticState } from '../../domain/selection.ts';
-import { t } from '../../i18n/index.ts';
+import { previewDays } from '../../domain/planner.ts';
+import { fmtDayLong, t } from '../../i18n/index.ts';
 
 export const DIAGNOSTIC_LIMIT = 20;
 export default function DiagnosticPage() {
@@ -23,11 +25,12 @@ export default function DiagnosticPage() {
   const stop = (r: Run) => { const by = new Map(store.getData().attempts.map((a) => [a.id, a])), list = r.done.map((d) => by.get(d.attemptId)).filter((a) => !!a); if (list.length) { store.addResult(toResult('diagnostic', r, list, today)); void store.event('assessment-completed', { data: { contextId: r.id, kind: 'diagnostic', total: list.length } }); } };
   if (run.finished) {
     const lessons = (ok: boolean) => [...new Set(done.filter((a) => (a.correctness === 'correct') === ok).map((a) => a.lessonId))].map((id) => content.lesson.get(id)!);
-    const focus = plan.focus ? content.lesson.get(plan.focus)! : null;
-    return <><PageHead title={t('diagnosticDone')} lead={t('diagnosticCounts', { n: done.length, c: done.filter((a) => a.correctness === 'correct').length })} /><Notice>{t('diagnosticProvisional')}</Notice>
-      {focus && <section className="hero"><p className="eyebrow">{t('startHere')}</p><h2>{focus.title}</h2><p>{t('gradeN', { n: focus.grade })} · {content.manifest.branchLabels[focus.branch]}</p><div className="hero-actions"><ButtonLink variant="primary" className="btn-big" to={`/lesson/${focus.id}/1`}>{t('start')}</ButtonLink><ButtonLink to={`/map?lesson=${focus.id}`} icon="map">{t('showOnMap')}</ButtonLink></div></section>}
-      <div className="two"><Section title={t('diagKnown')}>{lessons(true).length ? <ul className="plain">{lessons(true).map((l) => <li key={l.id}><Link to={`/lesson/${l.id}`}>{l.title}</Link></li>)}</ul> : <p className="muted">{t('noneYet')}</p>}</Section>
-        <Section title={t('diagLearn')}>{lessons(false).length ? <ul className="plain">{lessons(false).map((l) => <li key={l.id}><Link to={`/lesson/${l.id}`}>{l.title}</Link></li>)}</ul> : <p className="muted">{t('noneYet')}</p>}</Section></div>
+    const focus = plan.focus ? content.lesson.get(plan.focus)! : null, school = data.settings.schoolTopic ? content.lesson.get(data.settings.schoolTopic) : null, week = previewDays(content, data, today, 6);
+    const list = (ok: boolean) => (lessons(ok).length ? <ul className="plain">{lessons(ok).map((l) => <li key={l.id}><Link to={`/lesson/${l.id}`}>{l.title}</Link> <span className="muted">{t('gradeShort', { n: l.grade })}</span></li>)}</ul> : <p className="muted">{t('noneYet')}</p>);
+    return <><section className="hero hero-done"><Panorama stages={['done', 'next', 'open', 'open']} /><div className="hero-text"><PageHead title={t('diagTitle')} lead={t('diagnosticCounts', { n: done.length, c: done.filter((a) => a.correctness === 'correct').length })} />
+      {focus && <><p className="eyebrow">{t('startHere')}</p><h2>{focus.title}</h2><p>{t('gradeN', { n: focus.grade })} · {content.manifest.branchLabels[focus.branch]}</p><div className="hero-actions"><ButtonLink variant="primary" className="btn-big" to={`/lesson/${focus.id}/1`}>{t('start')}</ButtonLink><ButtonLink to="/map" icon="map">{t('mapFull')}</ButtonLink></div></>}</div></section>
+      <div className="two day-two"><Section title={t('diagBase')}><p className="muted">{t('diagBaseLead')}</p>{list(false)}</Section><Section title={t('diagStrong')}><p className="muted">{t('diagStrongLead')}</p>{list(true)}</Section></div>
+      <Section title={t('diagWeek')}><p className="lead">{t('diagWeekLead')}</p>{school && school.id !== focus?.id && <p>{t('diagSchool', { lesson: school.title })}</p>}<ol className="upcoming">{focus && <li><span className="up-day">{t('today')}</span><span>{focus.title}</span></li>}{week.map((d) => <li key={d.day}><span className="up-day">{fmtDayLong(d.day)}</span><span>{d.rest ? t('restDay') : d.focus ? content.lesson.get(d.focus)!.title : t('freeChoice')}{d.reviews.length > 0 && <span className="muted"> · {t('reviewsN', { n: d.reviews.length })}</span>}</span></li>)}</ol></Section>
       <Section title={t('answersReview')}><AnswerReview attempts={done} showLesson /></Section><Button onClick={() => { restart(); setBegun(false); }}>{t('diagnosticRepeat')}</Button></>;
   }
   if (!run.questionIds.length) return <><PageHead title={t('diagnostic')} /><Notice tone="warn">{t('diagnosticUsedUp')}</Notice><ButtonLink variant="primary" to="/">{t('today')}</ButtonLink></>;

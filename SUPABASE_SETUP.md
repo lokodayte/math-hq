@@ -15,6 +15,7 @@ Open **SQL Editor → New query**. Paste the whole content of each file, press *
 1. `supabase/migrations/20261227000001_schema.sql`
 2. `supabase/migrations/20261227000002_security.sql`
 3. `supabase/migrations/20261227000003_functions.sql`
+4. `supabase/migrations/20261227000004_v2.sql`
 
 Run each file once. (If you use the Supabase command-line tool, `supabase db push` does the same.)
 
@@ -81,7 +82,8 @@ The student can end the link at any time on the same page, and the mentor in Set
 1. As the student, answer a question. The top line should say **Համաժամեցված է**.
 2. As the mentor, on another device, the answer appears under **Activity** within moments.
 3. Assign something; it appears in the student's plan for the day.
-4. In Supabase open **Advisors → Security Advisor**. It should show no errors. Notes about "security definer" functions are expected: those are the few checked functions the app uses.
+4. As the student, draw on the scratchpad of an exercise, press **Դիմել մենթորին**, switch on **Կցել սևագիրը** and send. The mentor sees the page under **Messages**. Without that switch nothing from the scratchpad is sent.
+5. In Supabase open **Advisors → Security Advisor**. It should show no errors. Notes about "security definer" functions are expected: those are the few checked functions the app uses.
 
 ## 12. Keep it healthy
 
@@ -90,6 +92,6 @@ The student can end the link at any time on the same page, and the mentor in Set
 - **Lost authenticator.** In **Authentication → Users**, open the mentor and remove the factor, then set it up again.
 - **A leaked secret key or password.** Replace it at once under **Settings → API Keys** or **Settings → Database**.
 - **Keeping records for a limited time.** The student can choose this, or delete the account and everything in it, under **Իմ հաշիվը**.
-- **Changing the database later.** Add a new numbered file in `supabase/migrations/`. Do not edit the three that have already been run.
+- **Changing the database later.** Add a new numbered file in `supabase/migrations/`. Do not edit the four that have already been run. If you connected a project before version 2, run only file 4.
 
 Supabase changes its menus from time to time. If a name here does not match, search for it in the [documentation](https://supabase.com/docs).
