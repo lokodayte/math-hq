@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AccountProvider, useAccount } from '../cloud/account.tsx';
 import { Mark } from '../art/Mark.tsx';
@@ -60,13 +60,13 @@ function Gate({ content }: { content: Content }) {
 function StudentApp({ content, store }: { content: Content; store: AppStore }) {
   const account = useAccount(), [tracker, setTracker] = useState<Tracker | null>(null);
   useEffect(() => { const x = new Tracker(store); x.start(); setTracker(x); return () => x.stop(); }, [store]);
-  const mentor = account.me?.relationships.find((r) => r.status === 'active') ?? null;
+  const mentors = useMemo(() => account.me?.relationships.filter((r) => r.status === 'active') ?? [], [account.me]);
   if (!tracker) return <Splash />;
-  return <StudentProvider content={content} store={store} tracker={tracker} mentor={mentor} userId={account.userId}><StudentRoutes /></StudentProvider>;
+  return <StudentProvider content={content} store={store} tracker={tracker} mentors={mentors} userId={account.userId}><StudentRoutes /></StudentProvider>;
 }
 const STUDY = /^\/(lesson|review|exams|diagnostic|assignment|mistakes)(\/|$)/;
 function StudentRoutes() {
-  const { store, data, tracker, progress, mentor, userId } = useStudent(), { pathname } = useLocation(), account = useAccount(), theme = effectiveTheme(data.settings);
+  const { store, data, tracker, progress, mentors, userId } = useStudent(), { pathname } = useLocation(), account = useAccount(), theme = effectiveTheme(data.settings);
   useTheme(theme);
   const lessonId = /^\/lesson\/([a-z0-9-]+)/.exec(pathname)?.[1] ?? null;
   useEffect(() => tracker.setPlace(STUDY.test(pathname), lessonId), [tracker, pathname, lessonId]);
@@ -74,7 +74,7 @@ function StudentRoutes() {
   const due = [...progress.states.values()].filter((s) => s.status === 'reviewDue').length, unread = data.messages.filter((m) => m.senderId !== userId && !m.readAt).length, cloud = account.mode === 'cloud';
   return <Shell look="student" bell={cloud ? { to: '/notifications', count: data.notifications.filter((n) => !n.readAt).length } : undefined}
     primary={[{ to: '/', label: t('today'), icon: 'today', end: true }, { to: '/map', label: t('mapWord'), icon: 'map' }, { to: '/library', label: t('lessonsWord'), icon: 'library' }, { to: '/review', label: t('review'), icon: 'review', badge: due }, { to: '/progress', label: t('progress'), icon: 'progress' }]}
-    secondary={[{ to: '/mistakes', label: t('mistakes'), icon: 'mistakes' }, { to: '/exams', label: t('tests'), icon: 'exams' }, { to: '/labs', label: t('labs'), icon: 'lab' }, { to: '/glossary', label: t('glossary'), icon: 'glossary' }, ...(cloud ? [{ to: '/messages', label: t('messages'), icon: 'messages' as const, badge: mentor ? unread : 0 }, { to: '/account', label: t('account'), icon: 'account' as const }] : []), { to: '/settings', label: t('settings'), icon: 'settings' }, { to: '/about', label: t('about'), icon: 'about' }]}>
+    secondary={[{ to: '/mistakes', label: t('mistakes'), icon: 'mistakes' }, { to: '/exams', label: t('tests'), icon: 'exams' }, { to: '/labs', label: t('labs'), icon: 'lab' }, { to: '/glossary', label: t('glossary'), icon: 'glossary' }, ...(cloud ? [{ to: '/messages', label: t('messages'), icon: 'messages' as const, badge: mentors.length ? unread : 0 }, { to: '/account', label: t('account'), icon: 'account' as const }] : []), { to: '/settings', label: t('settings'), icon: 'settings' }, { to: '/about', label: t('about'), icon: 'about' }]}>
     {!store.durable && <Notice tone="warn">{t('notDurable')}</Notice>}
     <Routes>
       <Route path="/" element={<TodayPage />} /><Route path="/day" element={<DayPage />} /><Route path="/plan" element={<PlanPrintPage />} /><Route path="/map" element={<MapPage />} /><Route path="/lesson/:id/:step?" element={<LessonPage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/labs" element={<LabsPage />} /><Route path="/labs/:id" element={<LabPage />} /><Route path="/glossary" element={<GlossaryPage />} />

@@ -36,13 +36,13 @@ Without the second one, the password reset link will not open the right page.
 
 Supabase's built-in sender delivers only to members of your Supabase team, and only a couple of messages an hour. For the student to reset a password without help, add your own sender under **Authentication → Emails → SMTP Settings** ([instructions](https://supabase.com/docs/guides/auth/auth-smtp)). Until then, you can set a new password for them yourself under **Authentication → Users**.
 
-## 6. Create the two accounts
+## 6. Create the accounts
 
-In **Authentication → Users → Add user → Create new user**, create one for the student and one for the mentor. Give each a different strong password and tick **Auto Confirm User**. Every new account is a student account belonging to a minor.
+In **Authentication → Users → Add user → Create new user**, create one for the student and one for each mentor. Give each a different strong password and tick **Auto Confirm User**. Every new account is a student account belonging to a minor.
 
-## 7. Make the mentor
+## 7. Make the mentors
 
-In the SQL Editor run this with the mentor's real address. It is the only way to become a mentor; nobody can do it from the app.
+In the SQL Editor run this once for each mentor, with their real address. It is the only way to become a mentor; nobody can do it from the app.
 
 ```sql
 select private.make_mentor('mentor-address@example.com');
@@ -74,6 +74,8 @@ Sign in on the website as the mentor, open **Settings → Security** and turn on
 3. Parent or guardian, on the student's device: enter their name and choose a PIN that the student does not know, then approve the link with it.
 
 Nothing is visible to the mentor before step 3. The PIN records the guardian's agreement; it does not prove who typed it, so agree on it together. If it is forgotten, run `select private.reset_guardian_pin('student-address@example.com');`.
+
+**A second mentor** repeats these steps with their own code. The student opens **Ավելացնել ևս մեկ մենթոր** on the same page; the PIN stays the same. Both mentors see the student's work. Messages are private to each mentor, and only the author of an assignment can change it. If both change the daily plan, the newer change counts. Each mentor should enter a name in Settings, so the student can tell them apart.
 
 The student can end the link at any time on the same page, and the mentor in Settings. Access stops immediately.
 

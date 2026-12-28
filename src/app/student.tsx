@@ -9,13 +9,13 @@ import type { Tracker } from './tracker.ts';
 
 export interface Student {
   content: Content; store: AppStore; tracker: Tracker; data: StudentData; progress: Progress; today: string; plan: DayPlan;
-  /** The mentor who may currently read this account's records, if any. */
-  mentor: Relationship | null; userId: string | null;
+  /** The mentors who may currently read this account's records. */
+  mentors: Relationship[]; userId: string | null;
 }
 const Ctx = createContext<Student | null>(null);
 export const useStudent = () => { const s = useContext(Ctx); if (!s) throw new Error('StudentProvider missing'); return s; };
 
-export function StudentProvider({ content, store, tracker, mentor, userId, children }: { content: Content; store: AppStore; tracker: Tracker; mentor: Relationship | null; userId: string | null; children: ReactNode }) {
+export function StudentProvider({ content, store, tracker, mentors, userId, children }: { content: Content; store: AppStore; tracker: Tracker; mentors: Relationship[]; userId: string | null; children: ReactNode }) {
   const data = useSyncExternalStore(store.subscribe, store.getData);
   const [now, setNow] = useState(() => new Date());
   // Crossing midnight or returning to the tab moves the plan to the new local day.
@@ -29,7 +29,7 @@ export function StudentProvider({ content, store, tracker, mentor, userId, child
   const progress = useMemo(() => deriveProgress(content, attempts, events, today), [content, attempts, events, today]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the plan depends on these parts only, not on messages or sessions
   const plan = useMemo(() => buildDayPlan(content, store.getData(), today), [content, store, attempts, events, settings, prefs, assignments, assignmentProgress, today]);
-  const value = useMemo<Student>(() => ({ content, store, tracker, data, progress, today, plan, mentor, userId }), [content, store, tracker, data, progress, today, plan, mentor, userId]);
+  const value = useMemo<Student>(() => ({ content, store, tracker, data, progress, today, plan, mentors, userId }), [content, store, tracker, data, progress, today, plan, mentors, userId]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 /** Device-only value that survives a refresh (current place, filters). */

@@ -32,7 +32,7 @@ export function NoteText({ note }: { note: PlanNote }) {
 }
 
 export default function TodayPage() {
-  const { content, store, data, progress, today, plan, mentor } = useStudent();
+  const { content, store, data, progress, today, plan, mentors } = useStudent();
   const [place, setPlace] = useState<{ lessonId: string; step: number } | null>(null);
   useEffect(() => { void store.getLocal<{ lessonId: string; step: number }>('place').then((p) => setPlace(p && content.lesson.has(p.lessonId) ? p : null)); }, [store, content]);
   const planned = plan.tasks.find((x) => !x.done), active = data.attempts.some((a) => a.day === today);
@@ -84,7 +84,7 @@ export default function TodayPage() {
         <Section title={t('comingUp')} actions={<Link to="/plan">{t('printPlan')}</Link>}><ol className="upcoming">{ahead.map((d) => <li key={d.day}><span className="up-day">{fmtDayLong(d.day)}</span><span>{d.rest ? t('restDay') : d.focus ? title(d.focus) : t('freeChoice')}{d.reviews.length > 0 && <span className="muted"> · {t('reviewsN', { n: d.reviews.length })}</span>}</span></li>)}</ol></Section>
         {waiting.length > 0 && <Section title={t('otherAssignments')}><ul className="plain">{waiting.map((a) => <li key={a.id}><Link to={`/assignment/${a.id}`}>{tx(`atype_${a.type}`)}{t('colon')}{a.lessonIds.map(title).join(', ')}</Link>{a.dueOn && <span className="muted small"> {t('dueOn', { day: fmtDay(a.dueOn) })}</span>}</li>)}</ul></Section>}
         <Section title={t('recentAchievements')} actions={<Link to="/progress">{t('allAchievements')}</Link>}>{won.length ? <ul className="won">{won.map((a) => <li key={a.id}><BadgeArt name={a.kind} size={64} /><div><strong>{t(`ach_${a.kind}`)}</strong><span className="muted">{a.lessonId ? title(a.lessonId) : a.region && t(`region_${a.region}`)}</span></div></li>)}</ul> : <p className="won-none"><BadgeArt name="first-step" earned={false} size={64} /><span>{t('noAchievements')}</span></p>}</Section>
-        <section className="help-corner"><SpotArt name="sign" size={52} /><div><h2>{t('needHelp')}</h2><p>{t(mentor ? 'needHelpBody' : 'needHelpSolo')}</p><p className="quiet-actions">{focus && <ButtonLink small to={`/lesson/${focus.id}/1`}>{t('openExplanation')}</ButtonLink>}<HelpButton lessonId={focus?.id ?? null} /></p></div></section>
+        <section className="help-corner"><SpotArt name="sign" size={52} /><div><h2>{t('needHelp')}</h2><p>{t(mentors.length ? 'needHelpBody' : 'needHelpSolo')}</p><p className="quiet-actions">{focus && <ButtonLink small to={`/lesson/${focus.id}/1`}>{t('openExplanation')}</ButtonLink>}<HelpButton lessonId={focus?.id ?? null} /></p></div></section>
       </div>
     </div>
   </div>;

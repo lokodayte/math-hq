@@ -131,11 +131,11 @@ export function Evidence({ s }: { s: LessonState }) {
   return <dl className="evidence">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 function Summary({ lesson, s }: { lesson: Lesson; s: LessonState }) {
-  const { content, plan, mentor } = useStudent();
+  const { content, plan, mentors } = useStudent();
   const next = content.dependents.get(lesson.id)!.map((d) => content.lesson.get(d)!), task = plan.tasks.find((x) => !x.done && x.lessonId !== lesson.id);
   return <><Section title={t('summary')}><p className="summary-status"><StatusBadge status={s.status} /> {tx(`statusMeans_${s.base}`)}</p>{!s.proficientDay && <Shortage s={s} />}<Evidence s={s} /></Section>
     {next.length > 0 && <Section title={t('nowUnlocks')}><ul className="cards">{next.map((l) => <li key={l.id}><Link className="card-link" to={`/lesson/${l.id}`}><strong>{l.title}</strong><span className="muted">{t('gradeN', { n: l.grade })}</span></Link></li>)}</ul></Section>}
-    <div className="step-next"><ButtonLink variant="primary" to={task ? taskPath(task) : '/'}>{task ? t('nextTask') : t('today')}</ButtonLink><ButtonLink to={`/map?view=links&lesson=${lesson.id}`} icon="map">{t('showOnMap')}</ButtonLink>{mentor && <HelpButton lessonId={lesson.id} />}</div></>;
+    <div className="step-next"><ButtonLink variant="primary" to={task ? taskPath(task) : '/'}>{task ? t('nextTask') : t('today')}</ButtonLink><ButtonLink to={`/map?view=links&lesson=${lesson.id}`} icon="map">{t('showOnMap')}</ButtonLink>{mentors.length > 0 && <HelpButton lessonId={lesson.id} />}</div></>;
 }
 export function taskPath(x: { kind: string; lessonId: string | null; assignmentId: string | null }): string {
   switch (x.kind) {

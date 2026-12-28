@@ -81,6 +81,32 @@ test('the whole loop: invite, approve, learn, investigate, assign, complete, rep
   const csv = m.waitForEvent('download'); await m.getByRole('button', { name: T['m.csvAnswers'] ?? /CSV/ }).last().click(); expect(readFileSync((await (await csv).path())!, 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(12);
   expect([...pm, ...ps]).toEqual([]);
 });
+test('one learner with two mentors: second code, choice of recipient, separate threads', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const [first, second, student] = await Promise.all([person('mentor'), person('mentor'), person('student')]); await link(first, student);
+  await rpc(await token(first), 'update_profile', { p_display_name: 'Anna', p_locale: 'hy', p_time_zone: 'Asia/Yerevan' });
+  const { code } = (await rpc<{ code: string }>(await token(second), 'create_invitation', { p_label: 'second' })).body;
+  const { page: s, problems } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/account', CLOUD);
+  await s.getByText(T.addMentor!).click(); await s.getByLabel(T.inviteCode!).fill(code); await s.getByLabel(T.inviteCode!).press('Enter');
+  const consent = s.locator('.card').filter({ hasText: T.shared1! }); await consent.getByRole('checkbox').check(); await consent.locator('.btn-primary').click();
+  await expect(s.getByText(T.rel_pending_guardian!)).toBeVisible();
+  expect((await rpc(await token(second), 'sync_pull', { p_student: student.id, p_attempt_seq: 0, p_event_seq: 0 })).status).toBe(403);
+  await s.getByLabel(T.guardianPin!).first().fill('482913'); await s.getByLabel(T.guardianPin!).first().press('Enter'); await expect(s.getByText(T.rel_active!)).toHaveCount(2);
+
+  await go(s, '/messages', CLOUD); const pick = s.getByLabel(T.askWhom!); await expect(pick.locator('option')).toHaveCount(2); expect(await auditPage(s)).toEqual([]);
+  await pick.selectOption(second.id); await s.locator('#message').fill('only for the second'); await s.getByRole('button', { name: T.send!, exact: true }).click(); await synced(s);
+  await pick.selectOption({ label: 'Anna' }); await s.locator('#message').fill('only for Anna'); await s.getByRole('button', { name: T.send!, exact: true }).click(); await synced(s);
+  await expect.poll(async () => (await sql<{ mentor_id: string }>(`select mentor_id from public.educational_messages where student_id = '${student.id}' order by created_at`)).map((x) => x.mentor_id)).toEqual([second.id, first.id]);
+  const [{ page: a }, { page: b }] = await Promise.all([device(browser, first), device(browser, second)]);
+  await go(a, at(student, 'messages'), CLOUD); await expect(a.locator('.thread')).toContainText('only for Anna'); await expect(a.locator('.thread')).not.toContainText('only for the second');
+  await go(b, at(student, 'messages'), CLOUD); await expect(b.locator('.thread')).toContainText('only for the second'); await expect(b.locator('.thread')).not.toContainText('only for Anna');
+
+  // Work given by one mentor is visible to both, but only its author can change it.
+  await rpc(await token(second), 'save_assignment', { p: { id: crypto.randomUUID(), studentId: student.id, type: 'learn', lessonIds: ['n5-fadd'], questionIds: [], difficulty: 'any', estimatedMinutes: 15, dueOn: null, priority: 'normal', instructions: 'from the second', feedback: '', requireReasoning: false, status: 'active' } });
+  await go(a, at(student, 'assignments'), CLOUD); await expect(a.locator('.card').first()).toContainText(T['m.otherMentor']!); await expect(a.getByRole('button', { name: T['m.edit']! })).toHaveCount(0);
+  await go(b, at(student, 'assignments'), CLOUD); await expect(b.getByRole('button', { name: T['m.edit']! })).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
 test('offline work is sent once, and two devices end up the same', async ({ browser }) => {
   const student = await person('student'), { page: a } = await device(browser, student);
   await onboard(a, CLOUD); await synced(a); await a.evaluate(() => navigator.serviceWorker.ready); await a.waitForFunction(() => !!navigator.serviceWorker.controller);

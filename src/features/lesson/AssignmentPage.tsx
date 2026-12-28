@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 import { useStudent } from '../../app/student.tsx';
-import { HelpButton } from '../../components/Help.tsx';
+import { HelpButton, mentorName } from '../../components/Help.tsx';
 import { AnswerReview, ResultCounts, Runner, toResult, useRun, type Run } from '../../components/Runner.tsx';
 import { Button, ButtonLink, Empty, Meter, Notice, PageHead, Section } from '../../components/ui.tsx';
 import { reached } from '../../domain/mastery.ts';
@@ -18,7 +18,7 @@ export default function AssignmentPage() {
   return <AssignmentView key={a.id + hash(a.questionIds.join())} a={a} />;
 }
 function AssignmentView({ a }: { a: Assignment }) {
-  const { content, store, data, progress, today, mentor } = useStudent(), saved = data.assignmentProgress.find((p) => p.assignmentId === a.id), learn = a.type === 'learn', silent = a.type === 'assessment' || (a.type === 'review' && a.questionIds.some((q) => content.question.get(q)?.pool === 'review'));
+  const { content, store, data, progress, today, mentors } = useStudent(), saved = data.assignmentProgress.find((p) => p.assignmentId === a.id), learn = a.type === 'learn', silent = a.type === 'assessment' || (a.type === 'review' && a.questionIds.some((q) => content.question.get(q)?.pool === 'review'));
   const known = useMemo(() => { const have = new Set(assignmentAttempts(a, data.attempts).map((x) => x.questionId)); return a.questionIds.filter((q) => content.question.has(q) && (!content.quarantined.has(q) || have.has(q))); }, [a, content, data.attempts]), done = useMemo(() => assignmentAttempts(a, data.attempts), [a, data.attempts]);
   // A topic counts as learnt here once its explanation was read and its practice is complete.
   const learnt = learn ? a.lessonIds.filter((l) => reached(progress.states.get(l), 'practiced')).length : 0, completed = learn ? learnt : done.length, total = learn ? a.lessonIds.length : known.length;
@@ -34,7 +34,7 @@ function AssignmentView({ a }: { a: Assignment }) {
   }, [a, saved, completed, total, store, learn, today, done]);
   const over = !!saved?.completedAt, started = !!run && (run.done.length > 0 || !!run.draft || data.events.some((e) => e.type === 'assessment-started' && e.data.contextId === a.id));
   const head = <PageHead back={{ to: '/', label: t('today') }} title={tx(`atype_${a.type}`)} lead={a.lessonIds.map((l) => content.lesson.get(l)?.title).join(' · ')} />;
-  const info = <><ul className="chips"><li>{t('from', { name: mentor?.name || t('mentor') })}</li>{a.dueOn && <li>{t('dueOn', { day: fmtDay(a.dueOn) })}</li>}<li>{fmtMinutes(a.estimatedMinutes)}</li><li>{tx(`priority_${a.priority}`)}</li></ul>{a.instructions && <Notice><strong>{t('instructions')}</strong><p>{a.instructions}</p></Notice>}{a.feedback && <Notice tone="good"><strong>{t('mentorFeedback')}</strong><p>{a.feedback}</p></Notice>}
+  const info = <><ul className="chips"><li>{t('from', { name: mentorName(mentors, a.mentorId) })}</li>{a.dueOn && <li>{t('dueOn', { day: fmtDay(a.dueOn) })}</li>}<li>{fmtMinutes(a.estimatedMinutes)}</li><li>{tx(`priority_${a.priority}`)}</li></ul>{a.instructions && <Notice><strong>{t('instructions')}</strong><p>{a.instructions}</p></Notice>}{a.feedback && <Notice tone="good"><strong>{t('mentorFeedback')}</strong><p>{a.feedback}</p></Notice>}
     <Meter value={completed} max={total} label={t('nOf', { n: completed, of: total })} /><p className="muted">{t(learn ? 'topicsDone' : 'questionsDone', { n: completed, of: total })}</p></>;
   if (a.status === 'cancelled') return <>{head}<Notice>{t('assignmentCancelled')}</Notice></>;
   if (learn) return <>{head}{info}{over && <Notice tone="good">{t('assignmentDone')}</Notice>}<ul className="cards">{a.lessonIds.map((l) => <li key={l}><Link className="card-link" to={`/lesson/${l}`}><strong>{content.lesson.get(l)?.title}</strong><span className="muted">{tx(progress.states.get(l)?.status ?? 'notStarted')}</span></Link></li>)}</ul><HelpButton assignmentId={a.id} lessonId={a.lessonIds[0]} /></>;

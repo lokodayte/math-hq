@@ -414,5 +414,6 @@
  "m.tab_overview": "Ակնարկ",
  "m.tab_map": "Քարտեզ",
  "m.tab_assignments": "Աշխատանք",
- "m.tab_messages": "Նամակներ"
+ "m.tab_messages": "Նամակներ",
+ "m.otherMentor": "Տվել է մյուս մենթորը․ միայն նա կարող է փոխել։"
 }

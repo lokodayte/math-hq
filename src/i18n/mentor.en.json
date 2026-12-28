@@ -414,5 +414,6 @@
  "m.tab_overview": "Overview",
  "m.tab_map": "Map",
  "m.tab_assignments": "Assigned",
- "m.tab_messages": "Messages"
+ "m.tab_messages": "Messages",
+ "m.otherMentor": "Given by the other mentor, who alone can change it."
 }
