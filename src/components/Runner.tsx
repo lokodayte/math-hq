@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useStudent } from '../app/student.tsx';
+import { Theirs, useStudent } from '../app/student.tsx';
 import type { Content } from '../data/content.ts';
 import { assistSteps, partialSolution, relatedExample, type AssistStep } from '../domain/assist.ts';
 import { checkAnswer } from '../domain/checker.ts';
 import type { Drawing } from '../domain/drawing.ts';
 import { answerFormat } from '../domain/format.ts';
+import { liveRun } from '../domain/live.ts';
 import { classify, questionParams } from '../domain/misconceptions.ts';
 import { parseNumber, toDecimal } from '../domain/rational.ts';
 import { freshEquivalent } from '../domain/selection.ts';
@@ -26,7 +27,7 @@ export interface Run {
 const newRun = (ids: string[], id = crypto.randomUUID() as string): Run => ({ id, questionIds: ids, index: 0, draft: '', reasoning: '', tries: 1, hints: 0, shown: false, outcome: null, message: null, done: [], startedAt: new Date().toISOString(), finished: false });
 
 /** A saved run is device-only state; the answers inside it are already stored as attempts. */
-export function useRun(key: string, create: () => string[], fixedId?: string): { run: Run | null; save: (r: Run) => void; restart: () => void } {
+export function useRun(key: string, create: () => string[], fixedId?: string): { run: Run | null; save: (r: Run) => void; restart: () => void; live: boolean } {
   const { store, content } = useStudent();
   const [state, setState] = useState<{ key: string; run: Run } | null>(null);
   const make = useRef(create);
@@ -42,7 +43,15 @@ export function useRun(key: string, create: () => string[], fixedId?: string): {
   }, [key, store, content, fixedId]);
   const save = useCallback((run: Run) => { setState({ key, run }); void store.setLocal(`run:${key}`, run); }, [key, store]);
   const restart = useCallback(() => { void store.setLocal(`run:${key}`, undefined); setState({ key, run: newRun(make.current(), fixedId) }); }, [key, store, fixedId]);
-  return { run: state?.key === key ? state.run : null, save, restart };
+  const run = state?.key === key ? state.run : null;
+  // Linked mentors see the exercise that is on screen, without the text still being typed.
+  useEffect(() => { if (run) store.setLive({ run: liveRun(key, run) }); }, [store, key, run]);
+  useEffect(() => () => store.setLive({ run: null }), [store, key]);
+  if (store.viewOnly) {
+    const l = store.getLive()?.run, live = l?.key === key && l.questionIds.every((id) => content.question.has(id)) && (l.finished || !!l.questionIds[l.index]) ? l : null;
+    return { run: live ? { ...live, draft: live.answer, reasoning: '', message: null } : run, save, restart, live: !!live };
+  }
+  return { run, save, restart, live: false };
 }
 
 /** The supplied key is shown unchanged; where it is a fraction with a finite decimal value, that value is added beside it. */
@@ -126,7 +135,8 @@ export function Runner({ run, save, context, mode, requireReasoning, label, assi
   const attempt = o && data.attempts.find((a) => a.id === run.done.find((d) => d.questionId === q.id)?.attemptId);
   const guided = mode === 'guided', nextStep = steps[run.hints], mayShow = guided && !run.shown && (run.hints > 0 || run.tries > 1 || o?.verdict === 'incorrect' || !steps.length), example = steps.includes('example') ? relatedExample(content, q) : null;
   const opened = (k: AssistStep) => run.hints > steps.indexOf(k) && steps.includes(k);
-  return <div className={`workspace ${pad ? 'with-pad' : ''} ${guided ? 'with-help' : ''}`}><div className="runner" ref={box} tabIndex={-1} role="group" aria-label={label}>
+  return <Theirs><div className={`workspace ${pad ? 'with-pad' : ''} ${guided ? 'with-help' : ''}`}><div className="runner" ref={box} tabIndex={-1} role="group" aria-label={label}>
+    {store.viewOnly && store.getLive()?.run?.id !== run.id && <p className="muted small">{t('viewSample')}</p>}
     <div className="runner-top"><span>{t('questionOf', { n: run.index + 1, total })}</span><span className="muted">{t(`diff_${q.difficulty}`)}</span><button type="button" className="pad-toggle" aria-pressed={pad} onClick={() => { setPad(!pad); void store.setLocal('padOpen', !pad); }}><Icon name="pad-pen" size={18} />{t(pad ? 'padHide' : 'padOpen')}</button></div>
     <Meter value={run.index} max={total} label={t('questionOf', { n: run.index + 1, total })} />
     <p className="question math-line"><MathText>{q.question}</MathText></p>
@@ -160,7 +170,7 @@ export function Runner({ run, save, context, mode, requireReasoning, label, assi
     {steps.map((k) => <li key={k} className={opened(k) ? 'done' : ''}>{opened(k) ? <div className="hint-box"><h4>{t(`as_${k}`)}</h4>{k === 'hint' ? <p className="math-line"><MathText>{q.hint}</MathText></p> : k === 'partial' ? <p className="math-line"><MathText>{partialSolution(q) ?? ''}</MathText> …</p> : example && <><p className="math-line"><strong><MathText>{example.question}</MathText></strong></p><p className="math-line"><MathText>{example.solution}</MathText></p><p className="solution-answer"><span>{t('answer')}</span> <strong><Expected>{example.answer}</Expected></strong></p></>}</div>
       : k === nextStep && !run.shown && o?.verdict !== 'correct' ? <Button small icon="hint" onClick={hint}>{t(`as_${k}`)}</Button> : <span className="muted">{t(`as_${k}`)}</span>}</li>)}
     <li className={run.shown ? 'done' : ''}>{run.shown ? <Solution question={q} /> : mayShow || o?.verdict === 'correct' ? <Button small icon="eye" onClick={o?.verdict === 'correct' ? () => save({ ...run, shown: true }) : show}>{t('as_solution')}</Button> : <span className="muted">{t('as_solution')}</span>}</li></ol></aside>}
-  {pad && <Scratchpad questionId={q.id} onChange={setDrawing} />}</div>;
+  {pad && <Scratchpad questionId={q.id} onChange={setDrawing} />}</div></Theirs>;
 }
 
 /** Counts are stated with their denominators; items without a certain verdict stay separate. */

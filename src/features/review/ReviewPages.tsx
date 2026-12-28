@@ -56,7 +56,7 @@ export function MistakesPage() {
       {m.confidence !== 'low' && m.pattern !== 'no-known-pattern' && <p className="mistake-why"><Icon name="hint" size={16} />{tx(`pattern_${m.pattern}`)}</p>}
       {m.reviewed && m.note && <p className="mentor-note"><Icon name="users" size={16} />{m.note}</p>}{grades.get(a.id)?.comment && <p className="mentor-note"><Icon name="users" size={16} />{grades.get(a.id)!.comment}</p>}
       <details><summary>{t('solution')}</summary><p className="math-line"><MathText>{a.snapshot.solution}</MathText></p><p>{t('answer')}{t('colon')}<strong><Expected>{a.expected}</Expected></strong></p></details>
-      <label className="inline-field">{t('whyMistake')} <select value={m.studentReason ?? ''} onChange={(e) => void store.event('mistake-tagged', { lessonId: a.lessonId, questionId: a.questionId, data: { attemptId: a.id, reason: e.target.value as StudentReason } })}><option value="" disabled>{t('choose')}</option>{STUDENT_REASONS.map((r) => <option key={r} value={r}>{t(`reason_${r}`)}</option>)}</select></label>
+      <label className="inline-field">{t('whyMistake')} <select disabled={store.viewOnly} value={m.studentReason ?? ''} onChange={(e) => void store.event('mistake-tagged', { lessonId: a.lessonId, questionId: a.questionId, data: { attemptId: a.id, reason: e.target.value as StudentReason } })}><option value="" disabled>{t('choose')}</option>{STUDENT_REASONS.map((r) => <option key={r} value={r}>{t(`reason_${r}`)}</option>)}</select></label>
       <ButtonLink small variant="primary" to={`/mistakes/${a.id}`}>{t('fixMistake')}</ButtonLink></li>; })}</ul>}</>;
 }
 /** First the same question again, then a different one from the same topic, so that remembering the key is not enough. */

@@ -38,3 +38,8 @@ export function useLocal<T>(store: AppStore, key: string, initial: T): [T, (v: T
   useEffect(() => { let on = true; void store.getLocal<T>(key).then((v) => { if (on) set((s) => ({ value: s.ready ? s.value : v ?? s.value, ready: true })); }); return () => { on = false; }; }, [store, key]);
   return [state.value, (value) => { set({ value, ready: true }); void store.setLocal(key, value); }, state.ready];
 }
+/** A mentor who looks at the learner's pages sees these controls, but cannot act for the learner. */
+export function Theirs({ children }: { children: ReactNode }) {
+  const { store } = useStudent();
+  return store.viewOnly ? <fieldset disabled className="theirs">{children}</fieldset> : <>{children}</>;
+}

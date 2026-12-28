@@ -34,17 +34,15 @@ export async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Pr
   return data as T;
 }
 
-export interface Relationship { id: string; mentorId: string; studentId: string; status: 'pending_guardian' | 'active' | 'revoked'; name: string; consentedAt: string; guardianName: string | null; guardianApprovedAt: string | null; revokedAt: string | null }
+export interface Relationship { id: string; mentorId: string; studentId: string; status: 'active' | 'revoked'; name: string }
 export interface Me {
-  userId: string; displayName: string; locale: 'hy' | 'en'; timeZone: string; isMinor: boolean; retentionDays: number | null; role: 'student' | 'mentor'; mfaOk: boolean;
+  userId: string; displayName: string; locale: 'hy' | 'en'; timeZone: string; retentionDays: number | null; role: 'student' | 'mentor'; mfaOk: boolean;
   relationships: Relationship[]; notifications: (Notification & { studentId: string | null })[];
 }
 export interface StudentSummary {
-  studentId: string; relationshipId: string; status: 'pending_guardian' | 'active'; displayName: string; lastSyncAt: string | null; lastActiveAt: string | null;
+  studentId: string; relationshipId: string; status: 'active'; displayName: string; lastSyncAt: string | null; lastActiveAt: string | null;
   attempts: number; independentTotal: number; independentCorrect: number; weekActiveMs: number;
 }
-export interface Invitation { id: string; label: string; createdAt: string; expiresAt: string; usedAt: string | null; revokedAt: string | null }
-export type Outcome = { ok: true; status?: string; mentorName?: string; expiresAt?: string } | { ok: false; reason: string };
 
 export interface Pull extends Omit<StudentData, 'settings' | 'bookmarks' | 'notes' | 'notifications'> {
   settings: RemoteState['settings']; attemptSeq: number; eventSeq: number; more: boolean; serverTime: string; contentVersion: string; lastSyncAt: string | null;

@@ -135,3 +135,7 @@ h1 { font-size: clamp(1.6rem, 1.3rem + 1.25vw, 2.15rem); } h2 { font-size: clamp
   .kmap-bar .search { flex: 1 1 100%; order: -1; } .steps a { margin: 0; padding: .7rem .5rem; } .steps a:not(.on) { font-size: .84rem; gap: .35rem; white-space: normal; line-height: 1.2; } .steps ol { justify-content: space-between; }
 }
 .stats strong, .stats span { overflow-wrap: break-word; min-width: 0; }
+/* A mentor looking at the learner's own pages: a bar that always stays visible, and controls that cannot be used. */
+.view-bar { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; padding: .5rem clamp(.9rem, 3vw, 2.4rem); background: var(--forest); color: var(--on-forest); font-size: .92rem; } .view-bar p { margin: 0; color: inherit; } .view-bar p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45rem; } .view-bar .toggle input { border: 2px solid var(--on-forest); outline: 2px solid var(--on-forest); outline-offset: -1px; } .view-bar .toggle input:focus-visible { outline-offset: 3px; } .view-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-inline-start: auto; }
+.viewing .topbar { position: static; } .view-note { padding: 2rem; } .theirs { display: contents; } .theirs :disabled { cursor: not-allowed; }
+@media (max-width: 640px) { .view-bar { padding-block: .4rem; font-size: .86rem; } .view-bar p:first-child span { display: none; } .view-actions { margin-inline-start: 0; width: 100%; justify-content: space-between; } }

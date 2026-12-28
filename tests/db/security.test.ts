@@ -56,54 +56,41 @@ describe('accounts and roles', () => {
   });
 });
 
-describe('invitation and guardian approval', () => {
-  let code = '';
-  it('lets only mentors invite', async () => {
-    await denied(db.rpc(user.student, 'create_invitation', { p_label: 'x' }));
-    const inv = await db.rpc<{ code: string }>(user.mentor, 'create_invitation', { p_label: 'brother' });
-    code = inv.code;
-    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    const stored = await db.pg.query<{ code_hash: string }>(`select code_hash from public.invitations`);
-    expect(stored.rows[0]!.code_hash).not.toContain(code.replaceAll('-', ''));
-  });
-  it('requires consent, then guardian approval for a minor', async () => {
-    expect(await db.rpc(user.student, 'redeem_invitation', { p_code: code, p_consent: false })).toMatchObject({ ok: false, reason: 'consent_required' });
-    expect(await db.rpc(user.student, 'preview_invitation', { p_code: code.toLowerCase() })).toMatchObject({ ok: true });
-    expect(await db.rpc(user.student, 'redeem_invitation', { p_code: code, p_consent: true })).toEqual({ ok: true, status: 'pending_guardian' });
+describe('links made by the owner', () => {
+  const owner = async (mentor: string, student: string) => (await db.pg.query<{ r: string }>(`select private.link_mentor($1, $2) r`, [`${mentor}@example.test`, `${student}@example.test`])).rows[0]!.r;
+  it('gives a mentor access only once the owner has linked the two accounts', async () => {
     await denied(pull(user.mentor, user.student));
-    relationship = (await db.query<{ id: string }>(user.student, `select id from public.mentor_student_relationships`))[0]!.id;
-    expect(await db.rpc(user.student, 'approve_relationship', { p_id: relationship, p_pin: '123456' })).toMatchObject({ reason: 'pin_not_set' });
-    expect(await db.rpc(user.student, 'set_guardian_pin', { p_guardian_name: 'Guardian', p_pin: '12' })).toMatchObject({ reason: 'weak_pin' });
-    expect(await db.rpc(user.student, 'set_guardian_pin', { p_guardian_name: 'Guardian', p_pin: '482913' })).toEqual({ ok: true });
-    expect(await db.rpc(user.student, 'set_guardian_pin', { p_guardian_name: 'Me', p_pin: '111111' })).toMatchObject({ reason: 'wrong_pin' });
-    expect(await db.rpc(user.student, 'approve_relationship', { p_id: relationship, p_pin: '000000' })).toMatchObject({ reason: 'wrong_pin' });
-    await denied(db.query(user.student, `update public.mentor_student_relationships set status = 'active'`));
-    expect(await db.rpc(user.student, 'approve_relationship', { p_id: relationship, p_pin: '482913' })).toEqual({ ok: true });
+    expect(await owner('Mentor', ' student')).toBe('linked');
     await expect(pull(user.mentor, user.student)).resolves.toBeTruthy();
+    const mine = (await db.rpc<{ relationships: { id: string; status: string; consentedAt: string | null }[] }>(user.student, 'me')).relationships;
+    expect(mine).toMatchObject([{ status: 'active', consentedAt: null }]);
+    relationship = mine[0]!.id;
+    expect(await owner('mentor', 'student')).toBe('already linked');
+    expect(await db.query(user.student, `select 1 from public.mentor_student_relationships`)).toHaveLength(1);
+    expect((await db.query<{ kind: string }>(user.student, `select kind from public.notifications`)).map((x) => x.kind)).toEqual(['link-active']);
+    expect(await owner('mentor2', 'adult')).toBe('linked');
   });
-  it('makes codes single-use, expiring, revocable and rate limited', async () => {
-    expect(await db.rpc(user.student2, 'redeem_invitation', { p_code: code, p_consent: true })).toMatchObject({ reason: 'already_used' });
-    const a = await db.rpc<{ id: string; code: string }>(user.mentor2, 'create_invitation', { p_label: 'a' });
-    await db.pg.query(`update public.invitations set expires_at = now() - interval '1 second' where id = $1`, [a.id]);
-    expect(await db.rpc(user.student2, 'redeem_invitation', { p_code: a.code, p_consent: true })).toMatchObject({ reason: 'expired' });
-    const b = await db.rpc<{ id: string; code: string }>(user.mentor2, 'create_invitation', { p_label: 'b' });
-    await db.rpc(user.mentor, 'revoke_invitation', { p_id: b.id });
-    expect(await db.rpc(user.student2, 'preview_invitation', { p_code: b.code })).toMatchObject({ ok: true });
-    await db.rpc(user.mentor2, 'revoke_invitation', { p_id: b.id });
-    expect(await db.rpc(user.student2, 'redeem_invitation', { p_code: b.code, p_consent: true })).toMatchObject({ reason: 'already_used' });
-    for (let i = 0; i < 10; i++) expect(await db.rpc(user.student2, 'redeem_invitation', { p_code: `WRONG${i}`, p_consent: true })).toMatchObject({ reason: 'invalid_code' });
-    expect(await db.rpc(user.student2, 'redeem_invitation', { p_code: 'WRONG', p_consent: true })).toMatchObject({ reason: 'too_many_attempts' });
+  it('checks both roles, so a mistyped address cannot open records to a student', async () => {
+    await expect(owner('student2', 'student')).rejects.toThrow(/No mentor account/);
+    await expect(owner('mentor', 'mentor2')).rejects.toThrow(/No student account/);
+    await expect(owner('mentor', 'nobody')).rejects.toThrow(/No student account/);
   });
-  it('locks the guardian PIN after repeated guesses', async () => {
-    for (let i = 0; i < 5; i++) await db.rpc(user.student, 'approve_relationship', { p_id: relationship, p_pin: '999999' });
-    expect(await db.rpc(user.student, 'approve_relationship', { p_id: relationship, p_pin: '482913' })).toMatchObject({ reason: 'locked' });
+  it('offers no way to make a link from the website', async () => {
+    for (const who of [user.student2, user.mentor2]) {
+      await denied(db.query(who, `select private.link_mentor('mentor2@example.test', 'student@example.test')`));
+      await denied(db.query(who, `insert into public.mentor_student_relationships (mentor_id, student_id, status) values ($1, $2, 'active')`, [user.mentor2.sub, user.student.sub]));
+      for (const [fn, args] of [['create_invitation', { p_label: 'x' }], ['list_invitations', {}], ['preview_invitation', { p_code: 'x' }], ['redeem_invitation', { p_code: 'x', p_consent: true }], ['guardian_status', {}], ['set_guardian_pin', { p_guardian_name: 'x', p_pin: '482913' }], ['approve_relationship', { p_id: relationship, p_pin: '482913' }], ['revoke_invitation', { p_id: relationship }]] as const) await denied(db.rpc(who, fn, args));
+    }
   });
-  it('links an adult directly after consent', async () => {
-    const inv = await db.rpc<{ code: string }>(user.mentor2, 'create_invitation', { p_label: 'adult' });
-    expect(await db.rpc(user.adult, 'redeem_invitation', { p_code: inv.code, p_consent: true })).toEqual({ ok: true, status: 'active' });
-  });
-  it('refuses relationships written directly', async () => {
-    await denied(db.query(user.mentor2, `insert into public.mentor_student_relationships (mentor_id, student_id, status) values (auth.uid(), $1, 'active')`, [user.student.sub]));
+  it('shows the open page to a linked mentor and to nobody else', async () => {
+    const place = (path: string, updatedAt: string) => item('setting', { key: 'place', value: { path, run: null }, updatedAt });
+    await push(user.student, place('/map', '2027-01-11T08:00:00.000Z')); await push(user.student, place('/lesson/n4-mul/3', '2027-01-11T08:00:05.000Z'));
+    // A late packet from before must not move the learner back.
+    await push(user.student, place('/library', '2027-01-11T08:00:01.000Z'));
+    expect((await pull(user.mentor, user.student)).settings.filter((x) => x.key === 'place').map((x) => x.value)).toEqual([{ path: '/lesson/n4-mul/3', run: null }]);
+    for (const who of [user.mentor2, user.student2]) { await denied(pull(who, user.student)); expect(await db.query(who, `select 1 from public.student_settings where student_id = $1`, [user.student.sub])).toEqual([]); }
+    await denied(db.query(user.mentor, `update public.student_settings set value = '{}' where key = 'place'`).then((r) => { if (!r.length) throw new Error('not_authorized'); return r; }));
+    expect((await pull(user.mentor, user.student)).settings.find((x) => x.key === 'place')!.value).toMatchObject({ path: '/lesson/n4-mul/3' });
   });
 });
 

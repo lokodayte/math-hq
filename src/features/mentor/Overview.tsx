@@ -25,7 +25,7 @@ export function OverviewPage() {
   const weeks = useMemo(() => { const start = weekStart(today); return Array.from({ length: 8 }, (_, i) => addDays(start, (i - 7) * 7)).map((from) => ({ from, stats: periodStats(data, from, addDays(from, 6)) })).filter((_, i, all) => all.slice(0, i + 1).some((x) => x.stats.attempts)); }, [data, today]);
   const f = focus ? content.lesson.get(focus)! : null, empty = data.attempts.length === 0 && data.events.length === 0;
   const stat = (value: React.ReactNode, label: string) => <li><strong>{value}</strong><span>{label}</span></li>;
-  return <><PageHead title={m.name} lead={<><PresenceLine /> <span className="muted">· {view.lastSyncAt ? t('m.studentSync', { at: fmtDateTime(view.lastSyncAt) }) : t('neverSynced')} · {view.live ? t('m.live') : t('m.polling')}</span></>}><ButtonLink variant="primary" icon="plus" to={`${base}/assignments`}>{t('m.newAssignment')}</ButtonLink></PageHead>
+  return <><PageHead title={m.name} lead={<><PresenceLine /> <span className="muted">· {view.lastSyncAt ? t('m.studentSync', { at: fmtDateTime(view.lastSyncAt) }) : t('neverSynced')} · {view.live ? t('m.live') : t('m.polling')}</span></>}><ButtonLink variant="primary" icon="eye" to={`${base}/view`}>{t('m.viewOpen')}</ButtonLink><ButtonLink icon="plus" to={`${base}/assignments`}>{t('m.newAssignment')}</ButtonLink></PageHead>
     {empty && <Empty>{t('m.noDataYet')}</Empty>}
     <div className="mentor-grid"><div>
       <Section title={t('m.needsAttention')}>{alerts.length ? <ul className="alert-list">{alerts.slice(0, 5).map((i, k) => <InterventionCard key={k} i={i} />)}</ul> : <p className="muted">{empty ? t('m.fewData') : t('m.allCalm')}</p>}</Section>

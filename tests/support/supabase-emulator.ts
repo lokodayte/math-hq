@@ -59,7 +59,8 @@ export async function startEmulator(port: number) {
       const ids = ch.bindings.filter((b) => b.table === c.tbl && (!b.filter || matches(b.filter, c.record))).map((b) => b.id);
       if (!ids.length || !s.claims) continue;
       const key = c.tbl === 'assignment_progress' ? 'assignment_id' : 'id';
-      const visible = await db.query(s.claims, `select 1 from public.${c.tbl} where ${key} = $1`, [c.record[key]]).catch(() => []);
+      const visible = await (c.tbl === 'student_settings' ? db.query(s.claims, 'select 1 from public.student_settings where student_id = $1 and key = $2', [c.record.student_id, c.record.key])
+        : db.query(s.claims, `select 1 from public.${c.tbl} where ${key} = $1`, [c.record[key]])).catch(() => []);
       if (visible.length) s.ws.send(JSON.stringify([ch.joinRef, null, topic, 'postgres_changes', { ids, data: { schema: 'public', table: c.tbl, type: c.op, commit_timestamp: new Date().toISOString(), columns: [], record: c.record, old_record: {}, errors: null } }]));
     }
   }
@@ -69,6 +70,7 @@ export async function startEmulator(port: number) {
     const claims = verify(req.headers.authorization?.replace(/^Bearer /, '')), path = url.pathname;
     const live = claims && sessions.has(claims.session_id) ? claims : null;
     if (path === '/__test/user') { const id = await db.addUser(String(body.email), String(body.password)); if (body.mentor) await db.pg.query('select private.make_mentor($1)', [body.email]); return [200, { id }]; }
+    if (path === '/__test/link') { const r = await db.pg.query('select private.link_mentor($1, $2)', [body.mentor, body.student]); await broadcast(); return [200, r.rows]; }
     if (path === '/__test/outbox') return [200, outbox];
     if (path === '/__test/sql') return [200, (await db.pg.query(String(body.sql))).rows];
     if (path === '/auth/v1/signup') return [422, { code: 'signup_disabled', error_code: 'signup_disabled', msg: 'Signups not allowed for this instance' }];

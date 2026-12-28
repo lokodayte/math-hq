@@ -23,6 +23,12 @@ const remembered = (): Remembered => { try { return JSON.parse(localStorage.getI
 const remember = (r: Remembered) => (r ? localStorage.setItem(KEY, JSON.stringify(r)) : localStorage.removeItem(KEY));
 const reason = (e: { code?: string; message: string; status?: number } | null) => (e ? (e.code || (e.status === 0 || /fetch|network/i.test(e.message) ? 'network' : 'unknown')) : null);
 
+/** The learner's pages as a mentor sees them: the mentor's own sign-in, but no learner database and nothing to synchronize. */
+export function AccountAs({ me, children }: { me: Me; children: ReactNode }) {
+  const a = useAccount(), value = useMemo<Account>(() => ({ ...a, me, mode: 'cloud', store: null, sync: null }), [a, me]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
 export function AccountProvider({ content, children }: { content: Content; children: ReactNode }) {
   const [state, setState] = useState<Pick<Account, 'status' | 'mode' | 'userId' | 'email' | 'me' | 'store' | 'sync'>>({ status: 'loading', mode: cloudConfigured ? 'cloud' : 'local', userId: null, email: '', me: null, store: null, sync: null });
   const current = useRef(state);

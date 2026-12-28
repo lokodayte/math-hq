@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { useStudent } from '../../app/student.tsx';
+import { Theirs, useStudent } from '../../app/student.tsx';
 import { RegionScene } from '../../art/scenes.tsx';
 import { HelpButton } from '../../components/Help.tsx';
 import { Icon } from '../../components/Icon.tsx';
@@ -32,13 +32,13 @@ export default function LessonPage() {
   const s = progress.states.get(id)!, saved = data.bookmarks.includes(id);
   return <div className="lesson">
     <PageHead back={{ to: `/map?view=grades&lesson=${id}`, label: `${t('gradeN', { n: lesson.grade })} · ${content.manifest.branchLabels[lesson.branch]}` }} title={lesson.title}>
-      <StatusBadge status={s.status} /><IconButton icon="bookmark" label={saved ? t('bookmarkRemove') : t('bookmarkAdd')} aria-pressed={saved} className={saved ? 'on' : ''} onClick={() => store.toggleBookmark(id)} />
+      <StatusBadge status={s.status} /><IconButton icon="bookmark" label={saved ? t('bookmarkRemove') : t('bookmarkAdd')} aria-pressed={saved} className={saved ? 'on' : ''} disabled={store.viewOnly} onClick={() => store.toggleBookmark(id)} />
     </PageHead>
     <nav className="steps" aria-label={t('lessonSteps')}><ol>{STEPS.map((k, i) => <li key={k}><Link to={`/lesson/${id}/${i + 1}`} aria-current={i + 1 === n ? 'step' : undefined} className={i + 1 === n ? 'on' : ''}><span>{i + 1}</span>{t(k)}</Link></li>)}</ol></nav>
     <div className="lesson-body" key={`${id}/${n}`}>
       {n === 1 && <Explanation lesson={lesson} />}{n === 2 && <Examples lesson={lesson} />}{n === 3 && <Practice lesson={lesson} />}{n === 4 && <Check lesson={lesson} s={s} />}{n === 5 && <Summary lesson={lesson} s={s} />}
     </div>
-    <Notebook lessonId={id} />
+    {store.viewOnly ? <p className="muted small">{t('viewNotes')}</p> : <Notebook lessonId={id} />}
   </div>;
 }
 
@@ -90,29 +90,29 @@ function Practice({ lesson }: { lesson: Lesson }) {
   if (run.finished) {
     const done = run.done.map((d) => data.attempts.find((a) => a.id === d.attemptId)).filter((a) => !!a);
     return <Section title={t('practiceDone')}><ResultCounts attempts={done}><p>{reached(s, 'practiced') ? t('practiceEnough') : t('practiceMore')}</p></ResultCounts><AnswerReview attempts={done} />
-      <div className="runner-actions">{reached(s, 'practiced') && <ButtonLink variant="primary" to={`/lesson/${lesson.id}/4`}>{t('independent')}</ButtonLink>}<Button variant={reached(s, 'practiced') ? 'secondary' : 'primary'} onClick={restart}>{t('practiceAgain')}</Button><ButtonLink to={`/lesson/${lesson.id}/1`} variant="quiet">{t('explanation')}</ButtonLink></div></Section>;
+      <div className="runner-actions">{reached(s, 'practiced') && <ButtonLink variant="primary" to={`/lesson/${lesson.id}/4`}>{t('independent')}</ButtonLink>}<Button variant={reached(s, 'practiced') ? 'secondary' : 'primary'} disabled={store.viewOnly} onClick={restart}>{t('practiceAgain')}</Button><ButtonLink to={`/lesson/${lesson.id}/1`} variant="quiet">{t('explanation')}</ButtonLink></div></Section>;
   }
   return <Runner run={run} save={save} context="practice" mode="guided" label={t('practice')} onFinish={() => void store.setLocal('place', { lessonId: lesson.id, step: 3 })} />;
 }
 
 function Check({ lesson, s }: { lesson: Lesson; s: LessonState }) {
   const { content, store, progress, data } = useStudent();
-  const { run, save, restart } = useRun(`check:${lesson.id}`, () => checkQueue(content, progress.evidence, s).map((q) => q.id));
+  const { run, save, restart, live } = useRun(`check:${lesson.id}`, () => checkQueue(content, progress.evidence, s).map((q) => q.id));
   const [started, setStarted] = useState(false);
   if (!run) return <p className="muted">{t('loading')}</p>;
   if (run.finished) {
     const done = run.done.map((d) => data.attempts.find((a) => a.id === d.attemptId)).filter((a) => !!a), missed = done.filter((a) => a.correctness === 'incorrect').length;
     return <Section title={t('checkDone')}><ResultCounts attempts={done}><p>{s.proficientDay ? t('checkPassed') : missed ? t('checkNotYet') : t('checkPartial')}</p></ResultCounts><AnswerReview attempts={done} />
-      <div className="runner-actions"><ButtonLink variant="primary" to={missed ? `/lesson/${lesson.id}/3` : `/lesson/${lesson.id}/5`}>{missed ? t('practiceAgain') : t('summary')}</ButtonLink>{!s.proficientDay && s.checkOpen && <Button onClick={restart}>{t('checkAgain')}</Button>}</div>{!s.proficientDay && <Shortage s={s} />}</Section>;
+      <div className="runner-actions"><ButtonLink variant="primary" to={missed ? `/lesson/${lesson.id}/3` : `/lesson/${lesson.id}/5`}>{missed ? t('practiceAgain') : t('summary')}</ButtonLink>{!s.proficientDay && s.checkOpen && <Button disabled={store.viewOnly} onClick={restart}>{t('checkAgain')}</Button>}</div>{!s.proficientDay && <Shortage s={s} />}</Section>;
   }
-  const begun = started || run.done.length > 0 || !!run.draft;
+  const begun = started || run.done.length > 0 || !!run.draft || live;
   if (begun && run.questionIds.length > 0) return <Runner run={run} save={save} context="check" mode="silent" label={t('independent')}
     onFinish={(r, attempts) => { const c = tally(attempts); void store.event('assessment-completed', { lessonId: lesson.id, data: { contextId: r.id, correct: c.correct, total: attempts.length } }); }} />;
   if (s.proficientDay) return <Section title={t('independent')}><Notice tone="good">{t('checkAlready', { day: fmtDay(s.proficientDay), n: s.independent.correct, of: s.independent.total })}</Notice><ButtonLink variant="primary" to={`/lesson/${lesson.id}/5`}>{t('summary')}</ButtonLink></Section>;
   if (s.insufficient || !s.checkOpen || run.questionIds.length === 0) return <Section title={t('independent')}><Shortage s={s} /><div className="runner-actions"><ButtonLink variant="primary" to={`/lesson/${lesson.id}/3`}>{t('practice')}</ButtonLink><ButtonLink to={`/lesson/${lesson.id}/5`}>{t('summary')}</ButtonLink></div></Section>;
   return <Section title={t('independent')}><p>{t('checkIntro', { n: run.questionIds.length })}</p><p className="muted">{t('checkRule', { min: RULES.independentMin, pct: RULES.independentAccuracy * 100 })}</p>
     {s.checkRound > 1 && <Notice>{t('checkRoundNew')}</Notice>}{!reached(s, 'practiced') && <Notice>{t('checkEarly')}</Notice>}
-    <Button variant="primary" onClick={() => { setStarted(true); void store.event('assessment-started', { lessonId: lesson.id, data: { contextId: run.id } }); }}>{t('startCheck')}</Button></Section>;
+    <Theirs><Button variant="primary" onClick={() => { setStarted(true); void store.event('assessment-started', { lessonId: lesson.id, data: { contextId: run.id } }); }}>{t('startCheck')}</Button></Theirs></Section>;
 }
 
 /** Says plainly why a check is not open: the bank is short, or practice and a night's rest come first. */

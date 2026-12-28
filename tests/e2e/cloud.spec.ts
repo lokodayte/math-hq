@@ -16,15 +16,11 @@ async function rpc<X>(jwt: string | null, name: string, body: object = {}): Prom
   const r = await fetch(`${API}/rest/v1/rpc/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(jwt ? { authorization: `Bearer ${jwt}` } : {}) }, body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as X };
 }
-/** Links two accounts through the same database functions the pages use. */
+/** Links two accounts the way the owner does it, in the database. */
 async function link(mentor: Person, student: Person) {
-  const m = await token(mentor), s = await token(student);
-  const { code } = (await rpc<{ code: string }>(m, 'create_invitation', { p_label: 'test' })).body;
-  await rpc(s, 'redeem_invitation', { p_code: code, p_consent: true });
-  await rpc(s, 'set_guardian_pin', { p_guardian_name: 'Test Guardian', p_pin: '482913', p_current_pin: null });
-  const { relationships } = (await rpc<{ relationships: { id: string }[] }>(s, 'me')).body, id = relationships[0]!.id;
-  expect((await rpc<{ ok: boolean }>(s, 'approve_relationship', { p_id: id, p_pin: '482913' })).body.ok).toBe(true);
-  return { id, m, s };
+  await api('/__test/link', { mentor: mentor.email, student: student.email });
+  const m = await token(mentor), s = await token(student), { relationships } = (await rpc<{ relationships: { id: string; mentorId: string }[] }>(s, 'me')).body;
+  return { id: relationships.find((r) => r.mentorId === mentor.id)!.id, m, s };
 }
 async function device(browser: Browser, p: Person, options = {}): Promise<{ page: Page; problems: string[] }> {
   const page = await (await browser.newContext(options)).newPage(), problems = guard(page, [API]);
@@ -36,21 +32,15 @@ const synced = (page: Page) => expect(page.locator('.sync').first()).toHaveText(
 const answers = async (p: Person) => Number((await sql<{ n: string }>(`select count(*) n from public.question_attempts where student_id = '${p.id}'`))[0]!.n);
 const at = (p: Person, section: string) => `/mentor/${p.id}/${section}`;
 
-test('the whole loop: invite, approve, learn, investigate, assign, complete, report', async ({ browser }) => {
+test('the whole loop: link, learn, investigate, assign, complete, report', async ({ browser }) => {
   test.setTimeout(60_000);
   const [mentor, student] = await Promise.all([person('mentor'), person('student')]);
   const [{ page: m, problems: pm }, { page: s, problems: ps }] = await Promise.all([device(browser, mentor), device(browser, student)]);
-  await expect(m).toHaveURL(/#\/mentor/); await go(m, '/mentor/settings', CLOUD);
-  await m.locator('#invite').fill('Test'); await m.locator('.inline-form').filter({ has: m.locator('#invite') }).getByRole('button').click();
-  const code = await m.getByTestId('invite-code').innerText();
-
-  await onboard(s, CLOUD); await go(s, '/account', CLOUD);
-  await s.getByLabel(T.inviteCode!).fill(code); await s.getByLabel(T.inviteCode!).press('Enter');
-  const consent = s.locator('.card').filter({ hasText: T.shared1! }); await expect(consent.locator('.btn-primary')).toBeDisabled();
-  await consent.getByRole('checkbox').check(); await consent.locator('.btn-primary').click(); await expect(s.getByText(T.rel_pending_guardian!)).toBeVisible();
-  expect((await rpc<{ message: string }>(await token(mentor), 'sync_pull', { p_student: student.id, p_attempt_seq: 0, p_event_seq: 0 })).status).toBe(403);
-  await s.getByLabel(T.guardianName!).fill('Test Guardian'); await s.getByLabel(T.newPin!).fill('482913'); await s.getByLabel(T.newPin!).press('Enter');
-  await s.getByLabel(T.guardianPin!).first().fill('482913'); await s.getByLabel(T.guardianPin!).first().press('Enter'); await expect(s.getByText(T.rel_active!)).toBeVisible();
+  await expect(m.getByText(T['m.noStudents']!)).toBeVisible(); await expect(m).toHaveURL(/#\/mentor/);
+  expect((await rpc(await token(mentor), 'sync_pull', { p_student: student.id, p_attempt_seq: 0, p_event_seq: 0 })).status).toBe(403);
+  await onboard(s, CLOUD); await go(s, '/account', CLOUD); await expect(s.getByText(T.noMentor!)).toBeVisible();
+  // The link appears on both sides by itself; nobody types anything.
+  await link(mentor, student); await expect(m).toHaveURL(new RegExp(`${student.id}/overview`)); await expect(s.getByText(T.rel_active!)).toBeVisible(); await expect(s.getByText(T.sharedView!)).toBeVisible();
 
   // Mistakes in fraction multiplication and, before it, in the addition it builds on.
   const base = 'n5-fadd';
@@ -81,17 +71,11 @@ test('the whole loop: invite, approve, learn, investigate, assign, complete, rep
   const csv = m.waitForEvent('download'); await m.getByRole('button', { name: T['m.csvAnswers'] ?? /CSV/ }).last().click(); expect(readFileSync((await (await csv).path())!, 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(12);
   expect([...pm, ...ps]).toEqual([]);
 });
-test('one learner with two mentors: second code, choice of recipient, separate threads', async ({ browser }) => {
+test('one learner with two mentors: choice of recipient, separate threads', async ({ browser }) => {
   test.setTimeout(60_000);
-  const [first, second, student] = await Promise.all([person('mentor'), person('mentor'), person('student')]); await link(first, student);
+  const [first, second, student] = await Promise.all([person('mentor'), person('mentor'), person('student')]); await link(first, student); await link(second, student);
   await rpc(await token(first), 'update_profile', { p_display_name: 'Anna', p_locale: 'hy', p_time_zone: 'Asia/Yerevan' });
-  const { code } = (await rpc<{ code: string }>(await token(second), 'create_invitation', { p_label: 'second' })).body;
-  const { page: s, problems } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/account', CLOUD);
-  await s.getByText(T.addMentor!).click(); await s.getByLabel(T.inviteCode!).fill(code); await s.getByLabel(T.inviteCode!).press('Enter');
-  const consent = s.locator('.card').filter({ hasText: T.shared1! }); await consent.getByRole('checkbox').check(); await consent.locator('.btn-primary').click();
-  await expect(s.getByText(T.rel_pending_guardian!)).toBeVisible();
-  expect((await rpc(await token(second), 'sync_pull', { p_student: student.id, p_attempt_seq: 0, p_event_seq: 0 })).status).toBe(403);
-  await s.getByLabel(T.guardianPin!).first().fill('482913'); await s.getByLabel(T.guardianPin!).first().press('Enter'); await expect(s.getByText(T.rel_active!)).toHaveCount(2);
+  const { page: s, problems } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/account', CLOUD); await expect(s.getByText(T.rel_active!)).toHaveCount(2);
 
   await go(s, '/messages', CLOUD); const pick = s.getByLabel(T.askWhom!); await expect(pick.locator('option')).toHaveCount(2); expect(await auditPage(s)).toEqual([]);
   await pick.selectOption(second.id); await s.locator('#message').fill('only for the second'); await s.getByRole('button', { name: T.send!, exact: true }).click(); await synced(s);
@@ -106,6 +90,46 @@ test('one learner with two mentors: second code, choice of recipient, separate t
   await go(a, at(student, 'assignments'), CLOUD); await expect(a.locator('.card').first()).toContainText(T['m.otherMentor']!); await expect(a.getByRole('button', { name: T['m.edit']! })).toHaveCount(0);
   await go(b, at(student, 'assignments'), CLOUD); await expect(b.getByRole('button', { name: T['m.edit']! })).toHaveCount(1);
   expect(problems).toEqual([]);
+});
+test('a mentor sees the pages the learner sees, live, and can change nothing there', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [mentor, student] = await Promise.all([person('mentor'), person('student')]); await link(mentor, student);
+  const { page: s, problems: ps } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/lesson/n4-part/3', CLOUD); await expect(s.locator('.answer-field')).toBeVisible(); await synced(s);
+  const { page: m, problems: pm } = await device(browser, mentor); await expect(m).toHaveURL(/overview/); await m.getByRole('link', { name: T['m.viewOpen']! }).click();
+  const bar = m.locator('.view-bar'), question = async (p: Page) => (await p.locator('.runner .question').textContent())!, top = (p: Page) => p.locator('.runner-top span').first().innerText();
+  await expect(m).toHaveURL(/#\/lesson\/n4-part\/3$/); await expect(bar).toContainText(T.presence_studying!); await expect(m.locator('.runner .question')).toHaveText(await question(s));
+
+  // Typing stays private; the submitted answer and its feedback appear.
+  await s.locator('.answer-field').fill('12345'); await s.waitForTimeout(1500); await expect(m.locator('.answer-field')).toHaveValue('');
+  await answer(s, false); await expect(m.locator('.fb-again')).toBeVisible(); await expect(m.locator('.answer-field')).toHaveValue(await s.locator('.answer-field').inputValue());
+  await s.locator('.fb-again .btn-secondary').first().click(); await expect.poll(() => top(m)).toBe(await top(s)); await expect(m.locator('.runner .question')).toHaveText(await question(s));
+  await answer(s); await expect(m.locator('.fb-good')).toBeVisible();
+
+  // The mentor is taken along, and stops being taken along after opening something else.
+  await go(s, '/map?view=grades', CLOUD); await expect(m).toHaveURL(/#\/map\?view=grades/); await go(s, '/', CLOUD); await expect(m).toHaveURL(/#\/$/); await expect(m.locator('.hero')).toBeVisible();
+  await go(m, '/progress', CLOUD); await expect(bar.getByRole('checkbox')).not.toBeChecked(); await go(s, '/glossary', CLOUD); await synced(s); await m.waitForTimeout(1200); await expect(m).toHaveURL(/#\/progress/);
+  await bar.getByRole('checkbox').check(); await expect(m).toHaveURL(/#\/glossary/); await bar.getByRole('checkbox').uncheck();
+
+  const counts = async () => sql(`select (select count(*) from public.question_attempts where student_id = '${student.id}') a, (select count(*) from public.activity_events where student_id = '${student.id}') e, (select count(*) from public.study_sessions where student_id = '${student.id}') s, (select count(*) from public.educational_messages where student_id = '${student.id}') m, (select md5(string_agg(key || value::text, ',' order by key)) from public.student_settings where student_id = '${student.id}') p`);
+  await s.context().close(); const before = await counts();
+  for (const r of ['/', '/lesson/n5-fmul/1', '/lesson/n5-fmul/2', '/lesson/n4-part/3', '/lesson/n4-part/4', '/lesson/n4-part/5', '/map?view=links&lesson=n5-fadd', '/library', '/review', '/review/n4-part', '/progress', '/mistakes', '/exams', '/diagnostic', '/labs', '/messages', '/settings', '/about', '/day', '/plan', '/account', '/notifications']) {
+    await go(m, r, CLOUD); await expect(m.locator('#main h1, #main .empty, .plan-print, h1').first()).toBeVisible(); await noOverflow(m, r); expect(await m.locator('body').innerText(), r).not.toMatch(/undefined|NaN|\[object|\{\w+\}/);
+    for (const b of await m.locator('#main button:enabled:not(.link)').all()) if (await b.isVisible()) await b.click({ timeout: 2000 }).catch(() => {});
+    await m.keyboard.press('Escape');
+  }
+  await go(m, '/lesson/n4-part/3', CLOUD); await expect(m.locator('.answer-field')).toBeDisabled(); await expect(m.getByText(T.viewNotes!)).toBeVisible(); await expect(m.locator('#note')).toHaveCount(0);
+  expect(await counts()).toEqual(before);
+
+  const audit: Record<string, string[]> = {};
+  for (const width of [360, 1280]) { await m.setViewportSize({ width, height: 860 }); for (const r of ['/', '/lesson/n4-part/3', '/messages', '/settings']) { await go(m, r, CLOUD); await expect(m.locator('#main h1').first()).toBeVisible(); await noOverflow(m, `${r} ${width}`); const p = await auditPage(m); if (p.length) audit[`${r} ${width}`] = p; } }
+  expect(audit).toEqual({});
+  await m.reload(); await expect(bar).toBeVisible(); await bar.getByRole('button', { name: T['m.viewExit']! }).click(); await expect(m).toHaveURL(new RegExp(`${student.id}/overview`));
+  await go(m, '/map', CLOUD); await expect(m).toHaveURL(new RegExp(`${student.id}/overview`)); expect([...ps, ...pm]).toEqual([]);
+});
+test('a mentor who is not linked cannot open the learner’s pages, and no page is shared without a mentor', async ({ browser }) => {
+  const [other, student] = await Promise.all([person('mentor'), person('student')]), { page: s } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/lesson/n4-part/3', CLOUD); await answer(s); await synced(s);
+  expect(await sql(`select 1 from public.student_settings where student_id = '${student.id}' and key = 'place'`)).toEqual([]);
+  const { page: o } = await device(browser, other); await go(o, at(student, 'view'), CLOUD); await expect(o.getByText(T['m.accessEnded']!)).toBeVisible(); await expect(o.locator('.shell-student')).toHaveCount(0);
 });
 test('offline work is sent once, and two devices end up the same', async ({ browser }) => {
   const student = await person('student'), { page: a } = await device(browser, student);

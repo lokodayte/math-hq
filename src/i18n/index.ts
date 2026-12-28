@@ -15,6 +15,8 @@ let current: Locale = 'hy';
 /** The learner interface is always Armenian. Only the mentor workspace switches, and it is re-mounted when it does. */
 export function setLocale(locale: Locale): void { current = locale; if (typeof document !== 'undefined') document.documentElement.lang = locale; }
 export const getLocale = () => current;
+/** Builds texts in another language than the page around them, for a mentor's bar above the learner's Armenian pages. */
+export function inLocale<T>(locale: Locale, build: () => T): T { const was = current; current = locale; try { return build(); } finally { current = was; } }
 
 const fill = (s: string, p?: Params) => (p ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in p ? String(p[k]) : m)) : s);
 export const t = (key: Key, params?: Params): string => fill(DICTIONARY[current][key]!, params);

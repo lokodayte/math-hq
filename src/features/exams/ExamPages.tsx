@@ -25,7 +25,7 @@ export default function ExamsPage() {
       {lessons.length === 0 ? <Notice>{t(scope === 'practiced' ? 'testNoPracticed' : 'testChooseTopics')}</Notice> : plan.questions.length < count ? <Notice tone="warn">{t('testShortage', { n: plan.questions.length, of: count })}</Notice> : null}
       {lessons.length > 0 && plan.uncovered.length > 0 && <details className="muted small"><summary>{t('testUncovered', { n: plan.uncovered.length })}</summary><ul>{plan.uncovered.map((id) => <li key={id}>{content.lesson.get(id)!.title}</li>)}</ul></details>}
       <p className="muted small">{t('testRule')}</p>
-      <Button variant="primary" disabled={!plan.questions.length} onClick={() => void begin()}>{t('beginTest', { n: plan.questions.length })}</Button>
+      <Button variant="primary" disabled={!plan.questions.length || store.viewOnly} onClick={() => void begin()}>{t('beginTest', { n: plan.questions.length })}</Button>
     </Section>
     {past.length > 0 && <Section title={t('pastTests')}><ul className="rows">{past.map((r) => <li key={r.id}><div><strong>{t('nOf', { n: r.correct, of: r.attemptIds.length })}</strong><span className="muted">{fmtDateTime(r.at, data.settings.timeZone)}</span></div><Link to={`/exams/${r.contextId}`}>{t('open')}</Link></li>)}</ul></Section>}</>;
 }
@@ -40,9 +40,11 @@ export function ExamPage() {
   useEffect(() => { let on = true; void store.getLocal<string[]>(`exam:${id}`).then((x) => { if (on) setIds(x ?? []); }); return () => { on = false; }; }, [store, id]);
   const past = data.results.find((r) => r.contextId === id);
   if (past) { const list = past.attemptIds.map((x) => data.attempts.find((a) => a.id === x)).filter((a) => !!a); return <><PageHead back={{ to: '/exams', label: t('tests') }} title={t('testResult')} lead={fmtDateTime(past.at, data.settings.timeZone)} /><ResultCounts attempts={list} /><Section title={t('byTopic')}><TopicBreakdown attempts={list} /></Section><Section title={t('answersReview')}><AnswerReview attempts={list} showLesson /></Section><Notice>{t('testNotFullGrade')}</Notice></>; }
-  if (!ids) return <p className="muted">{t('loading')}</p>;
-  if (!ids.length) return <Empty action={<ButtonLink to="/exams">{t('tests')}</ButtonLink>}>{t('testMissing')}</Empty>;
-  return <ExamRun id={id} ids={ids} />;
+  // In a mentor's view the questions of an open test come from the learner's screen.
+  const open = store.viewOnly && store.getLive()?.run?.key === `examrun:${id}` ? store.getLive()!.run!.questionIds : ids;
+  if (!open) return <p className="muted">{t('loading')}</p>;
+  if (!open.length) return <Empty action={<ButtonLink to="/exams">{t('tests')}</ButtonLink>}>{t('testMissing')}</Empty>;
+  return <ExamRun id={id} ids={open} />;
 }
 function ExamRun({ id, ids }: { id: string; ids: string[] }) {
   const { store, today } = useStudent(), { run, save } = useRun(`examrun:${id}`, () => ids, id);

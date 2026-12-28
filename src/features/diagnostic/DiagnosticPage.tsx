@@ -18,7 +18,7 @@ export default function DiagnosticPage() {
     const st: DiagnosticState = { asked: run.done.map((d) => ({ questionId: d.questionId, lessonId: content.question.get(d.questionId)!.lessonId, correct: all.get(d.attemptId)?.correctness === 'correct' })) };
     return nextDiagnostic(content, progress.evidence, st, data.settings.grade)?.id ?? null;
   };
-  const { run, save, restart } = useRun('diagnostic', () => { const q = pick({ questionIds: [], done: [] }); return q ? [q] : []; });
+  const { run, save, restart, live } = useRun('diagnostic', () => { const q = pick({ questionIds: [], done: [] }); return q ? [q] : []; });
   const [begun, setBegun] = useState(false);
   const done = useMemo(() => (run?.done ?? []).map((d) => data.attempts.find((a) => a.id === d.attemptId)).filter((a) => !!a), [run, data.attempts]);
   if (!run) return <p className="muted">{t('loading')}</p>;
@@ -31,11 +31,11 @@ export default function DiagnosticPage() {
       {focus && <><p className="eyebrow">{t('startHere')}</p><h2>{focus.title}</h2><p>{t('gradeN', { n: focus.grade })} · {content.manifest.branchLabels[focus.branch]}</p><div className="hero-actions"><ButtonLink variant="primary" className="btn-big" to={`/lesson/${focus.id}/1`}>{t('start')}</ButtonLink><ButtonLink to="/map" icon="map">{t('mapFull')}</ButtonLink></div></>}</div></section>
       <div className="two day-two"><Section title={t('diagBase')}><p className="muted">{t('diagBaseLead')}</p>{list(false)}</Section><Section title={t('diagStrong')}><p className="muted">{t('diagStrongLead')}</p>{list(true)}</Section></div>
       <Section title={t('diagWeek')}><p className="lead">{t('diagWeekLead')}</p>{school && school.id !== focus?.id && <p>{t('diagSchool', { lesson: school.title })}</p>}<ol className="upcoming">{focus && <li><span className="up-day">{t('today')}</span><span>{focus.title}</span></li>}{week.map((d) => <li key={d.day}><span className="up-day">{fmtDayLong(d.day)}</span><span>{d.rest ? t('restDay') : d.focus ? content.lesson.get(d.focus)!.title : t('freeChoice')}{d.reviews.length > 0 && <span className="muted"> · {t('reviewsN', { n: d.reviews.length })}</span>}</span></li>)}</ol></Section>
-      <Section title={t('answersReview')}><AnswerReview attempts={done} showLesson /></Section><Button onClick={() => { restart(); setBegun(false); }}>{t('diagnosticRepeat')}</Button></>;
+      <Section title={t('answersReview')}><AnswerReview attempts={done} showLesson /></Section><Button disabled={store.viewOnly} onClick={() => { restart(); setBegun(false); }}>{t('diagnosticRepeat')}</Button></>;
   }
   if (!run.questionIds.length) return <><PageHead title={t('diagnostic')} /><Notice tone="warn">{t('diagnosticUsedUp')}</Notice><ButtonLink variant="primary" to="/">{t('today')}</ButtonLink></>;
-  if (!begun && !run.done.length && !run.draft) return <><PageHead title={t('diagnostic')} lead={t('diagnosticLead')} /><ul className="facts"><li>{t('diagFact1', { n: DIAGNOSTIC_LIMIT })}</li><li>{t('diagFact2')}</li><li>{t('diagFact3')}</li><li>{t('diagFact4')}</li></ul>
-    <div className="runner-actions"><Button variant="primary" onClick={() => { setBegun(true); void store.event('assessment-started', { data: { contextId: run.id, kind: 'diagnostic' } }); }}>{t('beginDiagnostic')}</Button><ButtonLink variant="quiet" to="/">{t('later')}</ButtonLink></div></>;
-  return <><PageHead title={t('diagnostic')}>{run.done.length >= 5 && <Button small variant="quiet" onClick={() => { const r = { ...run, finished: true }; save(r); stop(r); }}>{t('finishEarly')}</Button>}</PageHead>
+  if (!begun && !live && !run.done.length && !run.draft) return <><PageHead title={t('diagnostic')} lead={t('diagnosticLead')} /><ul className="facts"><li>{t('diagFact1', { n: DIAGNOSTIC_LIMIT })}</li><li>{t('diagFact2')}</li><li>{t('diagFact3')}</li><li>{t('diagFact4')}</li></ul>
+    <div className="runner-actions"><Button variant="primary" disabled={store.viewOnly} onClick={() => { setBegun(true); void store.event('assessment-started', { data: { contextId: run.id, kind: 'diagnostic' } }); }}>{t('beginDiagnostic')}</Button><ButtonLink variant="quiet" to="/">{t('later')}</ButtonLink></div></>;
+  return <><PageHead title={t('diagnostic')}>{run.done.length >= 5 && <Button small variant="quiet" disabled={store.viewOnly} onClick={() => { const r = { ...run, finished: true }; save(r); stop(r); }}>{t('finishEarly')}</Button>}</PageHead>
     <Runner run={run} save={save} context="diagnostic" mode="silent" label={t('diagnostic')} planned={DIAGNOSTIC_LIMIT} next={pick} onFinish={stop} /></>;
 }

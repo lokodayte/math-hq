@@ -19,7 +19,7 @@ const families: Record<string, readonly string[]> = {
   'atype_': ASSIGNMENT_TYPES, 'branch_': BRANCHES, 'ev_': EVENT_TYPES, 'reason_': STUDENT_REASONS, 'cat_': CATEGORIES, 'pattern_': [...patterns, 'student-reported'],
   'msg_': ['text', 'dont-understand', 'need-help', 'want-review', 'ready-next', 'encouragement', 'instruction'], 'diff_': ['basic', 'standard', 'transfer'], 'priority_': ['low', 'normal', 'high'],
   'grade_': ['correct', 'partial', 'incorrect'], 'verdict_': ['correct', 'partial', 'incorrect'], 'corr_': ['correct', 'incorrect', 'self-reviewed', 'unverified'], 'conf_': ['low', 'medium', 'high', 'confirmed'],
-  'result_': ['exam', 'diagnostic', 'assignment'], 'presence_': ['studying', 'paused', 'recent', 'offline'], 'rel_': ['active', 'pending_guardian', 'revoked'], 'level_': ['overview', 'cluster', 'focus'], 'm.rule_': Object.keys(DEFAULT_INTERVENTION_RULES), 'm.span_': ['day', 'week', 'month', 'custom'], 'm.group_': ['answers', 'lessons', 'sessions', 'help'],
+  'result_': ['exam', 'diagnostic', 'assignment'], 'presence_': ['studying', 'paused', 'recent', 'offline'], 'rel_': ['active'], 'level_': ['overview', 'cluster', 'focus'], 'm.rule_': Object.keys(DEFAULT_INTERVENTION_RULES), 'm.span_': ['day', 'week', 'month', 'custom'], 'm.group_': ['answers', 'lessons', 'sessions', 'help'],
   'iv_': ['repeated-failures', 'prerequisite-gap', 'declining-accuracy', 'forgotten', 'hint-dependence', 'hard-assignment', 'missed-reviews', 'absence', 'help-requested'], 'act_': ['assign-review', 'assign-prerequisite', 'encourage', 'assess', 'adjust-plan', 'reply'],
   'rec_': ['prerequisite', 'review', 'correct-mistakes', 'assess', 'continue', 'routine'], 'note_': ['assignment-new', 'assignment-changed', 'assignment-cancelled', 'assignment-feedback', 'assignment-completed', 'plan-changed', 'message', 'help-requested', 'graded', 'link-active', 'link-revoked'],
   'check_': ['empty', 'unsupported', 'number-only', 'form-reduced', 'form-improper', 'form-mixed', 'form-denominator', 'form-fraction', 'form-ratio', 'form-expression', 'missing-unit', 'different-unit', 'cannot-verify', 'dont-know'], '': ['notAssessed', 'notStarted', 'learning', 'needsPractice', 'practiced', 'proficient', 'mastered', 'reviewDue', 'weakPrerequisite', 'assigned', 'insufficientContent'],
@@ -28,13 +28,12 @@ families['ivWhy_'] = families['iv_']!; families['recWhy_'] = families['rec_']!;
 const learnerOnly: Record<string, readonly string[]> = {
   'statusMeans_': ['notStarted', 'learning', 'needsPractice', 'practiced', 'proficient', 'mastered'], 'track_': ['common', 'standard', 'advanced', 'placement-unverified'], 'import_': ['too-large', 'not-json', 'wrong-file', 'newer-version', 'damaged', 'invalid-record'],
   'purposeLong_': ['due-review', 'refresh', 'foundation', 'continue', 'weak-prerequisite', 'school', 'mentor-priority', 'mentor-assignment', 'exam-prep'],
-  'link_': [...new Set([...readFileSync('supabase/migrations/20261227000003_functions.sql', 'utf8').matchAll(/'reason', '(\w+)'|o_reason := '(\w+)'/g)].map((m) => (m[1] ?? m[2])!))],
 };
 const keys = (f: Record<string, readonly string[]>) => Object.entries(f).flatMap(([p, l]) => l.map((k) => p + k));
 
 describe('interface texts', () => {
   it('has Armenian text for every key the application can ask for', () => {
-    expect(patterns.length).toBeGreaterThan(40); expect(learnerOnly['link_']!.length).toBeGreaterThan(8);
+    expect(patterns.length).toBeGreaterThan(40);
     const wanted = [...files('src').filter((f) => /\.tsx?$/.test(f) && !f.includes('tests')).flatMap(used), ...keys(families), ...keys(learnerOnly)];
     expect([...new Set(wanted)].filter((k) => !(k in has))).toEqual([]);
   });

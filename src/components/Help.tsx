@@ -35,11 +35,11 @@ export function useRecipient(suggested?: string): [string, (id: string) => void]
 }
 /** Shown only while a mentor is linked: without one there is nobody to receive the request. */
 export function HelpButton({ drawing = null, ...target }: HelpTarget & { drawing?: Drawing | null }) {
-  const { mentors } = useStudent(), [to, setTo] = useRecipient();
+  const { mentors, store } = useStudent(), [to, setTo] = useRecipient();
   const [open, setOpen] = useState(false), [kind, setKind] = useState<MessageKind>('dont-understand'), [body, setBody] = useState(''), [attach, setAttach] = useState(false), fits = !!drawing && canShare(drawing);
   const send = useSendMessage(), [toast, say] = useToast();
   if (!mentors.length) return null;
-  return <><Button small variant="quiet" icon="messages" className="help-button" onClick={() => { setAttach(false); setOpen(true); }}>{t('askMentor')}</Button>
+  return <><Button small variant="quiet" icon="messages" className="help-button" disabled={store.viewOnly} onClick={() => { setAttach(false); setOpen(true); }}>{t('askMentor')}</Button>
     <Dialog open={open} title={t('askMentor')} onClose={() => setOpen(false)} actions={<Button variant="primary" icon="send" onClick={() => { void send(to, kind, body, target, attach && fits ? drawing : null); setBody(''); setOpen(false); say(navigator.onLine ? t('messageSent') : t('messageQueued')); }}>{t('send')}</Button>}>
       <MentorPicker value={to} onChange={setTo} />
       <div className="quick-kinds" role="group" aria-label={t('messageKind')}>{QUICK_KINDS.map((k) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{tx(`msg_${k}`)}</button>)}</div>
