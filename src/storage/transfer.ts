@@ -73,7 +73,7 @@ function setting(v: unknown): RemoteState['settings'][number] | null {
     && Array.isArray(s.restDates) && s.restDates.length <= 400 && s.restDates.every(day) && typeof s.paused === 'boolean';
   if (!ok) return null;
   const { nickname, grade, dailyMinutes, goal, schoolTopic, startLesson, trackView, theme, timeZone, restWeekdays, restDates, paused } = s;
-  return { key, updatedAt, value: { nickname, grade, dailyMinutes, goal, schoolTopic, startLesson, trackView, theme, timeZone, restWeekdays, restDates, paused, onboarded: true, mapHintSeen: s.mapHintSeen === true, minutesSetAt: str(s.minutesSetAt, 40) ? s.minutesSetAt : '' } };
+  return { key, updatedAt, value: { nickname, grade, dailyMinutes, goal, schoolTopic, startLesson, trackView, theme, timeZone, restWeekdays, restDates, paused, onboarded: true, mapHintSeen: s.mapHintSeen === true, themeSetAt: str(s.themeSetAt, 40) ? s.themeSetAt : '', startWith: s.startWith === 'examples' ? 'examples' : 'explanation', celebrations: s.celebrations !== false, shortDay: day(s.shortDay) ? s.shortDay : null, minutesSetAt: str(s.minutesSetAt, 40) ? s.minutesSetAt : '' } };
 }
 
 export async function parseImport(text: string, content: Content): Promise<ImportResult> {

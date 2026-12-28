@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { deriveProgress, reached } from '../domain/mastery.ts';
+import { deriveProgress, reached, satisfied } from '../domain/mastery.ts';
 import { assignmentWarnings, buildDayPlan, previewDays } from '../domain/planner.ts';
-import { nextDiagnostic, planAssignment, planExam, type DiagnosticState } from '../domain/selection.ts';
+import { checkQueue, nextDiagnostic, planAssignment, planExam, reviewQueue, type DiagnosticState } from '../domain/selection.ts';
 import { dayOf, diffDays, isValidDay, weekday } from '../domain/dates.ts';
 import type { Assignment, StudentData } from '../domain/types.ts';
 import { addDays, attempt, content, emptyData, event, pool, proficient } from './helpers.ts';
@@ -69,16 +69,105 @@ describe('mastery evidence', () => {
     const s = state(withAttempts(...pool(L, 'diagnostic').map((q) => attempt(q, D))), D);
     expect(s).toMatchObject({ base: 'notStarted', diagnostic: { total: 4, correct: 4 }, independent: { total: 0 } });
   });
-  it('offers refresh, not new evidence, after unseen review questions run out', () => {
+  it('continues delayed reviews with unused diagnostic questions, then offers refresh that is not new evidence', () => {
     let day = addDays(D, 1);
-    const data = withAttempts(...proficient(L, D));
-    data.attempts.push(...pool(L, 'review').slice(0, 3).map((q) => attempt(q, day, { contextId: 'r1' })));
+    const data = withAttempts(...proficient(L, D)), review = (qs: ReturnType<typeof pool>, id: string) => data.attempts.push(...qs.map((q) => attempt(q, day, { context: 'review', contextId: id })));
+    review(pool(L, 'review').slice(0, 3), 'r1');
     day = addDays(day, 3);
-    data.attempts.push(...pool(L, 'review').slice(3, 6).map((q) => attempt(q, day, { contextId: 'r2' })));
+    review(pool(L, 'review').slice(3, 6), 'r2');
+    expect(state(data, day)).toMatchObject({ stage: 2, reviewKind: 'retention', level: 'retained', nextReview: addDays(day, 7) });
+    const queue = (d: StudentData) => { const p = deriveProgress(content, d.attempts, d.events, day); return reviewQueue(content, p.evidence, p.attempts, p.states.get(L)!); };
+    expect(queue(data).map((q) => q.pool)).toEqual(['diagnostic', 'diagnostic', 'diagnostic']);
+    day = addDays(day, 7);
+    review(pool(L, 'diagnostic').slice(0, 3), 'r3');
     const s = state(data, day);
-    expect(s).toMatchObject({ stage: 2, reviewKind: 'refresh', nextReview: addDays(day, 7) });
-    data.attempts.push(...pool(L, 'practice').slice(0, 3).map((q) => attempt(q, addDays(day, 7), { context: 'refresh', contextId: 'f1' })));
-    expect(state(data, addDays(day, 7))).toMatchObject({ stage: 2, retention: { passed: 2 }, nextReview: addDays(day, 14) });
+    expect(s).toMatchObject({ stage: 3, reviewKind: 'refresh', retention: { passed: 3, total: 9 }, diagnostic: { total: 0 } });
+    expect(queue(data).every((q) => q.pool === 'practice')).toBe(true);
+    data.attempts.push(...pool(L, 'practice').slice(0, 3).map((q) => attempt(q, s.nextReview!, { context: 'refresh', contextId: 'f1' })));
+    expect(state(data, s.nextReview!)).toMatchObject({ stage: 3, retention: { passed: 3 }, nextReview: addDays(s.nextReview!, 14) });
+  });
+  it('shortens the interval by one step after a slip and restarts it after forgetting most of the set', () => {
+    const at = (misses: number) => {
+      const data = withAttempts(...proficient(L, D)), d2 = addDays(D, 4);
+      data.attempts.push(...pool(L, 'review').slice(0, 3).map((q) => attempt(q, addDays(D, 1), { contextId: 'r1' })), ...pool(L, 'review').slice(3, 6).map((q) => attempt(q, d2, { contextId: 'r2' })));
+      const d3 = addDays(D, 11);
+      data.attempts.push(...pool(L, 'diagnostic').slice(0, 3).map((q, i) => attempt(q, d3, { context: 'review', contextId: 'r3', ...(i < misses ? { correctness: 'incorrect' as const, answer: '0' } : {}) })));
+      return { s: state(data, d3), d3 };
+    };
+    const slip = at(1), lost = at(2);
+    expect(slip.s).toMatchObject({ stage: 1, nextReview: addDays(slip.d3, 3), reviewFailed: true });
+    expect(lost.s).toMatchObject({ stage: 0, nextReview: addDays(lost.d3, 1), reviewFailed: true });
+    // Forgetting never erases what was already proved.
+    expect(slip.s.proficientDay).toBe(D);
+    expect(slip.s.retention.passed).toBe(2);
+  });
+});
+
+describe('after a check that did not succeed', () => {
+  const failed = (misses = 1) => withAttempts(...pool(L, 'practice').slice(0, 5).map((q) => attempt(q, D)), ...pool(L, 'mastery').map((q, i) => attempt(q, D, { contextId: 'c1', ...(i < misses ? { correctness: 'incorrect' as const, answer: '0' } : {}) })));
+  const recover = (data: StudentData, day: string) => data.attempts.push(...pool(L, 'practice').slice(5, 8).map((q) => attempt(q, day)));
+  const queue = (data: StudentData, day: string) => { const p = deriveProgress(content, data.attempts, data.events, day); return checkQueue(content, p.evidence, p.states.get(L)!); };
+  it('asks for practice and a later day before the next check', () => {
+    const data = failed(), next = addDays(D, 1);
+    expect(state(data, D)).toMatchObject({ base: 'needsPractice', checkOpen: false, insufficient: false, checkOpensOn: next });
+    expect(state(data, next).checkOpen).toBe(false);
+    recover(data, D);
+    expect(state(data, D)).toMatchObject({ base: 'practiced', checkOpen: false });
+    expect(state(data, next)).toMatchObject({ base: 'practiced', checkOpen: true, checkNeeds: 4, level: 'provisional' });
+    expect(buildDayPlan(content, { ...data, settings: { ...data.settings, startLesson: L } }, next).tasks.some((t) => t.kind === 'check' && t.lessonId === L)).toBe(true);
+  });
+  it('can be passed later with fresh questions at the same standard, so nobody is stuck', () => {
+    const data = failed(), next = addDays(D, 1);
+    recover(data, D);
+    const qs = queue(data, next);
+    expect(qs).toHaveLength(4);
+    expect(qs.every((q) => q.pool === 'review')).toBe(true);
+    data.attempts.push(...qs.map((q) => attempt(q, next, { context: 'check', contextId: 'c2' })));
+    // 9 of 10 fresh, unaided answers: the 90% rule itself is met.
+    expect(state(data, next)).toMatchObject({ base: 'proficient', proficientDay: next, level: 'independent', independent: { total: 10, correct: 9 }, retention: { total: 0 } });
+    expect(state(data, next).provedBy).toHaveLength(10);
+  });
+  it('needs a complete fresh round after several misses', () => {
+    const data = failed(3), next = addDays(D, 1);
+    recover(data, D);
+    const qs = queue(data, next);
+    expect(qs).toHaveLength(6);
+    data.attempts.push(...qs.slice(0, 5).map((q) => attempt(q, next, { context: 'check', contextId: 'c2' })));
+    expect(state(data, next).proficientDay).toBeNull();
+    data.attempts.push(attempt(qs[5]!, next, { context: 'check', contextId: 'c2' }));
+    expect(state(data, next)).toMatchObject({ proficientDay: next, checkRound: 2 });
+    expect(state(data, next).provedBy).toHaveLength(6);
+  });
+  it('says honestly that fresh questions are used up, keeps the plan moving and never counts repeats', () => {
+    const data = failed(3), next = addDays(D, 1);
+    recover(data, D);
+    data.attempts.push(...queue(data, next).map((q, i) => attempt(q, next, { context: 'check', contextId: 'c2', ...(i === 0 ? { correctness: 'incorrect' as const, answer: '0' } : {}) })));
+    const later = addDays(next, 1);
+    data.attempts.push(...pool(L, 'practice').slice(0, 3).map((q) => attempt(q, later)));
+    expect(state(data, later)).toMatchObject({ base: 'practiced', insufficient: true, shortage: 'used-up', checkOpen: false });
+    expect(queue(data, later)).toEqual([]);
+    data.attempts.push(...pool(L, 'mastery').map((q) => attempt(q, later, { context: 'check', contextId: 'c3' })));
+    expect(state(data, later).proficientDay).toBeNull();
+    const isOk = satisfied(content, deriveProgress(content, data.attempts, data.events, later).states);
+    expect(isOk(L)).toBe(true);
+    expect(buildDayPlan(content, data, addDays(later, 1)).focus).not.toBe(L);
+  });
+});
+
+describe('evidence levels', () => {
+  it('gives a lesson without check questions a labelled estimate, never proficiency', () => {
+    const solo = withAttempts(...pool('g4-angle', 'practice').map((q) => attempt(q, D))), helped = withAttempts(...pool('g4-angle', 'practice').map((q) => attempt(q, D, { hintsUsed: 1 })));
+    expect(state(solo, D, 'g4-angle')).toMatchObject({ level: 'provisional', shortage: 'never-enough', proficientDay: null });
+    expect(state(helped, D, 'g4-angle')).toMatchObject({ level: 'practiced', provisional: false });
+  });
+  it('climbs from nothing to delayed retention', () => {
+    const levels: string[] = [], data = emptyData(), note = (d: string) => levels.push(state(data, d).level);
+    note(D); data.events.push(event('lesson-opened', D, L)); note(D);
+    data.attempts.push(...pool(L, 'practice').slice(0, 5).map((q) => attempt(q, D))); note(D);
+    data.attempts.push(...pool(L, 'mastery').map((q) => attempt(q, D))); note(D);
+    data.attempts.push(...pool(L, 'review').slice(0, 3).map((q) => attempt(q, addDays(D, 1), { contextId: 'r1' }))); note(addDays(D, 1));
+    data.attempts.push(...pool(L, 'review').slice(3, 6).map((q) => attempt(q, addDays(D, 4), { contextId: 'r2' }))); note(addDays(D, 4));
+    expect(levels).toEqual(['none', 'learning', 'practiced', 'independent', 'confirmed', 'retained']);
   });
 });
 
@@ -107,6 +196,28 @@ describe('daily plan', () => {
       expect(plan.tasks.reduce((n, t) => n + t.minutes, 0)).toBeLessThanOrEqual(minutes);
       expect(plan.tasks.filter((t) => t.kind === 'review').length).toBeLessThanOrEqual(Math.max(1, Math.floor(minutes / 15)));
       expect(plan.deferredReviews).toBeGreaterThan(0);
+    }
+  });
+  it('explains a return after a break, a shorter day and a step back to the basis', () => {
+    const data = withAttempts(...proficient('n4-place', D));
+    expect(buildDayPlan(content, data, addDays(D, 6)).notes).toContainEqual({ kind: 'welcome-back', days: 5 });
+    expect(buildDayPlan(content, data, addDays(D, 1)).notes).toEqual([]);
+    const short = buildDayPlan(content, { ...data, settings: { ...data.settings, dailyMinutes: 60, shortDay: addDays(D, 1) } }, addDays(D, 1));
+    expect(short).toMatchObject({ budget: 15 });
+    expect(short.tasks.reduce((n, t) => n + t.minutes, 0)).toBeLessThanOrEqual(15);
+    const hard = withAttempts(...pool('a7-eq', 'practice').slice(0, 4).map((q) => attempt(q, D, { correctness: 'incorrect', answer: '0' })));
+    const plan = buildDayPlan(content, hard, addDays(D, 1));
+    expect(plan.tasks[0]).toMatchObject({ purpose: 'weak-prerequisite', towards: 'a7-eq' });
+    expect(plan.notes[0]).toMatchObject({ kind: 'prerequisite-first', towards: 'a7-eq' });
+  });
+  it('uses a long day for the next topic as well, inside the chosen time', () => {
+    for (const minutes of [15, 30, 45, 60, 90]) {
+      const data = emptyData();
+      data.settings = { ...data.settings, dailyMinutes: minutes };
+      const plan = buildDayPlan(content, data, D), topics = new Set(plan.tasks.map((t) => t.lessonId));
+      expect(plan.tasks.reduce((n, t) => n + t.minutes, 0)).toBeLessThanOrEqual(minutes);
+      expect(topics.size, String(minutes)).toBe(minutes >= 60 ? 2 : 1);
+      expect(new Set(plan.tasks.map((t) => t.id)).size).toBe(plan.tasks.length);
     }
   });
   it('honours rest days, a chosen start, and school work only with its prerequisites', () => {

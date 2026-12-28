@@ -9,6 +9,8 @@ export interface WorkedExample { id: string; question: string; solution: string;
 export interface Question {
   id: string; lessonId: string; question: string; answer: string; solution: string; hint: string;
   answerMode: AnswerMode; difficulty: Difficulty; pool: Pool;
+  /** Set only on reviewed corrections and additions; supplied questions carry the version of the whole bank. */
+  version?: string;
 }
 export interface Lesson {
   id: string; grade: number; branch: Branch; title: string; prerequisites: string[]; explanation: string;
@@ -56,8 +58,15 @@ export interface StudySession {
 
 export interface Settings {
   nickname: string; grade: number | null; dailyMinutes: number; goal: 'foundation' | 'school'; schoolTopic: string | null;
-  startLesson: string | null; trackView: 'all' | 'standard'; theme: 'system' | 'light' | 'dark'; timeZone: string;
+  startLesson: string | null; trackView: 'all' | 'standard'; timeZone: string;
+  /** `themeSetAt` is empty until the learner chooses: the old default ('system') is then not mistaken for a choice. */
+  theme: 'system' | 'light' | 'dark'; themeSetAt: string;
   restWeekdays: number[]; restDates: string[]; paused: boolean; onboarded: boolean; mapHintSeen: boolean; minutesSetAt: string;
+  /** Whether a new topic opens with its explanation or with worked examples. */
+  startWith: 'explanation' | 'examples';
+  celebrations: boolean;
+  /** The day for which the learner asked for a shorter session. */
+  shortDay: string | null;
 }
 /** Preferences set by a mentor. Append-only on the server; the newest one applies. */
 export interface PlanPrefs {

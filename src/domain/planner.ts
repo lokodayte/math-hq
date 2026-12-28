@@ -13,7 +13,12 @@ export interface Task {
 export interface DayPlan {
   day: string; budget: number; rest: boolean; tasks: Task[]; focus: string | null; focusPurpose: Purpose | null; towards: string | null;
   deferredReviews: number; deferredAssignments: number; done: boolean;
+  /** Why today looks the way it does, in the order of importance. */
+  notes: PlanNote[];
 }
+export type PlanNote =
+  | { kind: 'welcome-back'; days: number } | { kind: 'prerequisite-first'; lessonId: string; towards: string } | { kind: 'mentor-plan'; reason: string }
+  | { kind: 'short-day' } | { kind: 'more-reviews'; count: number } | { kind: 'moving-faster'; lessonId: string } | { kind: 'assignments-later'; count: number };
 export interface EffectivePrefs {
   dailyMinutes: number; restWeekdays: number[]; restDates: string[]; schoolTopic: string | null; targetTopics: string[];
   priorities: string[]; exams: PlanPrefs['exams']; targetGrade: number | null;
@@ -52,8 +57,8 @@ interface Focus { lessonId: string; purpose: Purpose; towards: string | null }
 export function remainingSteps(s: LessonState): ('explain' | 'practice' | 'check')[] {
   if (s.base === 'notStarted' || (s.base === 'learning' && !s.explained)) return ['explain', 'practice', ...(s.insufficient ? [] : ['check' as const])];
   if (s.base === 'learning') return ['practice', ...(s.insufficient ? [] : ['check' as const])];
-  if (s.base === 'needsPractice') return ['practice', ...(s.insufficient || s.proficientDay ? [] : ['check' as const])];
-  if (s.base === 'practiced' && !s.insufficient) return ['check'];
+  if (s.base === 'needsPractice') return ['practice', ...(s.checkOpen ? ['check' as const] : [])];
+  if (s.base === 'practiced' && s.checkOpen) return ['check'];
   return [];
 }
 
@@ -69,7 +74,11 @@ export function chooseFocus(content: Content, states: Map<string, LessonState>, 
   // Finish what was started before opening something new.
   const active = content.lessons.filter((l) => { const s = states.get(l.id)!; return s.lastActivity && s.opened && open(l.id); })
     .sort((a, b) => (states.get(a.id)!.lastActivity! < states.get(b.id)!.lastActivity! ? 1 : -1))[0];
-  if (active) return { lessonId: active.id, purpose: 'continue', towards: null };
+  if (active) {
+    // Repeated difficulty is a reason to strengthen what the topic rests on, not to repeat the topic itself.
+    const base = states.get(active.id)!.base === 'needsPractice' ? firstStepTowards(content, states, active.id) : null;
+    return base && base !== active.id && open(base) ? { lessonId: base, purpose: 'weak-prerequisite', towards: active.id } : { lessonId: active.id, purpose: 'continue', towards: null };
+  }
 
   for (const e of prefs.exams.slice(0, 1)) for (const id of e.lessonIds) { const f = step(id, 'exam-prep'); if (f) return f; }
   for (const id of prefs.targetTopics) { const f = step(id, 'mentor-priority'); if (f) return f; }
@@ -88,6 +97,7 @@ const start = settings.startLesson;
 }
 
 export const REVIEW_MINUTES = 5;
+export const SHORT_MINUTES = 15;
 export function assignmentRemaining(a: Assignment, p: AssignmentProgress | undefined): number {
   if (p?.completedAt || a.status === 'cancelled') return 0;
   const left = p && p.total > 0 ? 1 - p.completed / p.total : 1;
@@ -102,7 +112,7 @@ const PRIORITY = { high: 0, normal: 1, low: 2 } as const;
 export function buildDayPlan(content: Content, data: StudentData, day: string): DayPlan {
   const before = deriveProgress(content, data.attempts.filter((a) => a.day < day), data.events.filter((e) => e.day < day), day);
   const prefs = effectivePrefs(data.settings, data.plan, day);
-  const budget = prefs.dailyMinutes;
+  const short = data.settings.shortDay === day, budget = short ? Math.min(SHORT_MINUTES, prefs.dailyMinutes) : prefs.dailyMinutes;
   const restToday = data.settings.paused || prefs.restWeekdays.includes(weekday(day)) || prefs.restDates.includes(day);
   const states = before.states;
   const tasks: Task[] = [];
@@ -156,13 +166,43 @@ export function buildDayPlan(content: Content, data: StudentData, day: string): 
     addLesson(main, share);
     if (schoolReady && left >= 5) addLesson({ lessonId: school, purpose: 'school', towards: null }, left);
   }
+  // A long day has room for the next topic too. It is chosen as if today's topic were finished, and simply waits if it is not.
+  let ahead: string | null = null;
+  if (focus) {
+    const later = new Map(states), taken = new Set(tasks.filter((t) => t.lessonId).map((t) => t.lessonId!));
+    for (let i = 0; i < 3 && left >= NEXT_TOPIC_MINUTES; i++) {
+      for (const id of taken) { const s = later.get(id)!; if (!reached(s, 'practiced')) later.set(id, { ...s, base: 'practiced', status: 'practiced', checkOpen: false, opened: true }); else later.set(id, { ...s, checkOpen: false }); }
+      const f = chooseFocus(content, later, { ...data.settings, startLesson: null }, prefs);
+      if (!f || taken.has(f.lessonId)) break;
+      addLesson(f, left); taken.add(f.lessonId); ahead ??= f.lessonId;
+    }
+  }
 
   const plan: DayPlan = {
     day, budget, rest: restToday, tasks: restToday ? [] : tasks, focus: focus?.lessonId ?? null, focusPurpose: focus?.purpose ?? null, towards: focus?.towards ?? null,
     deferredReviews: Math.max(0, due.length - reviewSlots), deferredAssignments, done: false,
+    notes: restToday ? [] : planNotes(data, day, { short, focus, ahead, due: due.length, reviewSlots, deferredAssignments }),
   };
   markDone(content, data, plan);
   return plan;
+}
+
+const NEXT_TOPIC_MINUTES = 15;
+/** Explains today's changes from recorded facts only. */
+function planNotes(data: StudentData, day: string, p: { short: boolean; focus: Focus | null; ahead: string | null; due: number; reviewSlots: number; deferredAssignments: number }): PlanNote[] {
+  const notes: PlanNote[] = [];
+  let last = '';
+  for (const e of data.events) if (e.day < day && e.day > last) last = e.day;
+  for (const a of data.attempts) if (a.day < day && a.day > last) last = a.day;
+  const gap = last ? diffDays(last, day) - 1 : 0;
+  if (p.short) notes.push({ kind: 'short-day' });
+  if (gap >= 3) notes.push({ kind: 'welcome-back', days: gap });
+  if (data.plan && data.plan.reason && diffDays(data.plan.createdAt.slice(0, 10), day) <= 2 && diffDays(data.plan.createdAt.slice(0, 10), day) >= 0) notes.push({ kind: 'mentor-plan', reason: data.plan.reason });
+  if (p.focus?.purpose === 'weak-prerequisite' && p.focus.towards) notes.push({ kind: 'prerequisite-first', lessonId: p.focus.lessonId, towards: p.focus.towards });
+  if (p.due > p.reviewSlots) notes.push({ kind: 'more-reviews', count: p.due });
+  if (p.ahead) notes.push({ kind: 'moving-faster', lessonId: p.ahead });
+  if (p.deferredAssignments) notes.push({ kind: 'assignments-later', count: p.deferredAssignments });
+  return notes;
 }
 
 /** ISO instant that separates completions of earlier local days from today's: the earliest event of today, else infinity. */
@@ -196,7 +236,7 @@ export function previewDays(content: Content, data: StudentData, from: string, c
   const planned = new Set<string>();
   const doneAssignments = new Set(data.assignmentProgress.filter((p) => p.completedAt).map((p) => p.assignmentId));
   const today = chooseFocus(content, states, data.settings, prefs);
-  const assume = (id: string) => states.set(id, { ...states.get(id)!, base: 'practiced', status: 'practiced', insufficient: true, opened: true });
+  const assume = (id: string) => states.set(id, { ...states.get(id)!, base: 'practiced', status: 'practiced', insufficient: true, checkOpen: false, opened: true });
   if (today) assume(today.lessonId);
   for (let i = 1; i <= count; i++) {
     const day = addDays(from, i);

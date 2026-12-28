@@ -6,11 +6,20 @@ import type { ActivityEvent, Attempt, Lesson, Pool, Question } from './types.ts'
 export const RULES = {
   independentMin: 6, independentAccuracy: 0.9, retentionMin: 3, intervals: [1, 3, 7, 14, 30, 60],
   practiceCorrect: 4, practiceWindow: 5, practiceAccuracy: 0.6, weakWindow: 4, weakAccuracy: 0.5, recoveryCorrect: 3,
+  /** Fewest unaided first answers that support a provisional estimate where a full check is impossible. */
+  provisionalMin: 3, provisionalAccuracy: 0.8,
   /** Units without unseen review questions are refreshed with known ones on this rhythm; this is never new evidence. */
   refreshInterval: 14,
 } as const;
 
 export type Status = 'notStarted' | 'learning' | 'needsPractice' | 'practiced' | 'proficient' | 'mastered' | 'reviewDue';
+
+/**
+ * How strong the evidence is, from weakest to strongest. It is separate from the status, which only says what to do next.
+ * `provisional` never becomes `independent` by repeating known questions.
+ */
+export const LEVELS = ['none', 'learning', 'practiced', 'provisional', 'independent', 'confirmed', 'retained'] as const;
+export type EvidenceLevel = (typeof LEVELS)[number];
 
 export interface LessonState {
   lessonId: string;
@@ -23,33 +32,48 @@ export interface LessonState {
   diagnostic: { total: number; correct: number };
   proficientDay: string | null; retainedDay: string | null; checkFailed: boolean; reviewFailed: boolean;
   stage: number; nextReview: string | null; reviewKind: 'retention' | 'refresh' | null;
-  unseen: Record<Pool, number>; insufficient: boolean;
+  unseen: Record<Pool, number>;
+  /** True when the bank cannot supply enough fresh questions for an independent check. */
+  insufficient: boolean;
+  /** Why it cannot: the bank never had enough questions, or the learner has already seen them. */
+  shortage: 'none' | 'never-enough' | 'used-up';
+  /** Fresh correct answers still needed, whether a check may start now, and otherwise the first day it may. */
+  checkNeeds: number; checkOpen: boolean; checkOpensOn: string | null; checkRound: number;
+  /** The answers that proved proficiency. */
+  provedBy: string[];
+  provisional: boolean; level: EvidenceLevel;
   lastPracticed: string | null; lastIndependentCheck: string | null; lastActivity: string | null;
 }
 
-const isAuto = (a: Attempt) => a.correctness === 'correct' || a.correctness === 'incorrect';
+export const isAuto = (a: Attempt) => a.correctness === 'correct' || a.correctness === 'incorrect';
 
 export interface Evidence {
   /** Attempts that count as independent evidence: first sight, first try, no help, automatically checked. */
   independent: Set<string>;
+  /** Unaided first answers to practice questions. They support a provisional estimate only. */
+  firstTries: Set<string>;
   seenIds: Set<string>; seenPrompts: Set<string>;
 }
 export function sortAttempts(attempts: Attempt[]): Attempt[] {
   return [...attempts].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1));
 }
 export function collectEvidence(sorted: Attempt[], events: ActivityEvent[]): Evidence {
-  const seenIds = new Set<string>(), seenPrompts = new Set<string>(), independent = new Set<string>();
+  const seenIds = new Set<string>(), seenPrompts = new Set<string>(), independent = new Set<string>(), firstTries = new Set<string>();
   // Reading a solution without answering also exposes the question.
   const exposed = new Map<string, string>();
   for (const e of events) if (e.type === 'solution-viewed' && e.questionId && !(exposed.get(e.questionId)! <= e.at)) exposed.set(e.questionId, e.at);
   for (const a of sorted) {
     const prompt = `${a.lessonId}:${normalizePrompt(a.snapshot.question)}`;
     const fresh = !seenIds.has(a.questionId) && !seenPrompts.has(prompt) && !(exposed.has(a.questionId) && exposed.get(a.questionId)! < a.at);
-    if (fresh && isAuto(a) && a.attemptNumber === 1 && a.hintsUsed === 0 && !a.solutionShown && (a.pool === 'mastery' || a.pool === 'review') && a.context !== 'refresh') independent.add(a.id);
+    if (fresh && isAuto(a) && a.attemptNumber === 1 && a.hintsUsed === 0 && !a.solutionShown && a.context !== 'refresh') {
+      // An unused diagnostic question may serve a delayed review, where it is as fresh as any other.
+      if (a.pool === 'mastery' || a.pool === 'review' || (a.pool === 'diagnostic' && a.context === 'review')) independent.add(a.id);
+      else if (a.pool === 'practice') firstTries.add(a.id);
+    }
     seenIds.add(a.questionId); seenPrompts.add(prompt);
   }
   for (const id of exposed.keys()) seenIds.add(id);
-  return { independent, seenIds, seenPrompts };
+  return { independent, firstTries, seenIds, seenPrompts };
 }
 export function isUnseen(q: Question, ev: Evidence): boolean {
   return !ev.seenIds.has(q.id) && !ev.seenPrompts.has(`${q.lessonId}:${normalizePrompt(q.question)}`);
@@ -58,7 +82,42 @@ export function unseenQuestions(content: Content, ev: Evidence, lessonId: string
   return (content.questionsByLesson.get(lessonId) ?? []).filter((q) => q.pool === pool && isUnseen(q, ev));
 }
 
-export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt[], events: ActivityEvent[], ev: Evidence, today: string): LessonState {
+/** Fresh questions for an independent check: its own pool first, then unused review questions of the same topic. */
+export const freshCheckQuestions = (content: Content, ev: Evidence, id: string) => [...unseenQuestions(content, ev, id, 'mastery'), ...unseenQuestions(content, ev, id, 'review')];
+/** Fresh questions for a delayed review: the review pool first, then diagnostic questions the learner never met. */
+export const freshReviewQuestions = (content: Content, ev: Evidence, id: string) => [...unseenQuestions(content, ev, id, 'review'), ...unseenQuestions(content, ev, id, 'diagnostic')];
+
+/** Answers to withdrawn questions stay in the history, but a faulty question proves nothing for or against the learner. */
+export function stillCounts(content: Content, a: Attempt): boolean {
+  const issue = content.quarantined.get(a.questionId);
+  if (!issue || issue.evidence === 'valid') return true;
+  return issue.evidence === 'unaided' && a.hintsUsed === 0 && !a.solutionShown;
+}
+
+interface CheckResult { proficientDay: string | null; provedBy: string[]; needs: number; round: number }
+/**
+ * Two ways to pass, both at the same standard: 90% over every independent answer so far, or, after a check that did not succeed,
+ * a complete new round of six fresh questions. Old mistakes therefore never lock a topic for good.
+ */
+function evaluateChecks(checks: Attempt[]): CheckResult {
+  const min = RULES.independentMin, target = RULES.independentAccuracy;
+  let correct = 0, roundStart = 0, round = 1;
+  for (let i = 0; i < checks.length; i++) {
+    if (checks[i]!.correctness === 'correct') correct++;
+    const n = i + 1, inRound = checks.slice(roundStart, n), right = inRound.filter((a) => a.correctness === 'correct').length;
+    if (n >= min && correct / n >= target) return { proficientDay: checks[i]!.day, provedBy: checks.slice(0, n).map((a) => a.id), needs: 0, round };
+    if (inRound.length >= min && right / inRound.length >= target) return { proficientDay: checks[i]!.day, provedBy: inRound.map((a) => a.id), needs: 0, round };
+    // A round with a miss ends together with the check it happened in; the next round starts from zero.
+    const next = checks[i + 1], sameCheck = !!next && (next.contextId ?? next.day) === (checks[i]!.contextId ?? checks[i]!.day);
+    if (right < inRound.length && !sameCheck) { roundStart = n; round++; }
+  }
+  const n = checks.length, inRound = n - roundStart;
+  const overall = correct === n ? min - n : Math.max(min - n, Math.ceil((target * n - correct) / (1 - target) - 1e-9));
+  return { proficientDay: null, provedBy: [], needs: Math.max(1, Math.min(overall, min - inRound)), round };
+}
+
+export function deriveLesson(content: Content, lesson: Lesson, all: Attempt[], events: ActivityEvent[], ev: Evidence, today: string): LessonState {
+  const attempts = content.quarantined.size ? all.filter((a) => stillCounts(content, a)) : all;
   const questions = content.questionsByLesson.get(lesson.id) ?? [];
   const unseen: Record<Pool, number> = { practice: 0, mastery: 0, review: 0, diagnostic: 0 };
   for (const q of questions) if (isUnseen(q, ev)) unseen[q.pool]++;
@@ -76,16 +135,10 @@ export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt
     : doneIds.size >= RULES.practiceCorrect && (recentAccuracy ?? 1) >= RULES.practiceAccuracy;
 
   const independent = attempts.filter((a) => ev.independent.has(a.id));
-  const checks = independent.filter((a) => a.pool === 'mastery');
-  let proficientDay: string | null = null;
-  let correct = 0;
-  checks.forEach((a, i) => {
-    if (a.correctness === 'correct') correct++;
-    const n = i + 1;
-    if (!proficientDay && n >= RULES.independentMin && correct / n >= RULES.independentAccuracy) proficientDay = a.day;
-  });
-  const masterySize = questions.filter((q) => q.pool === 'mastery').length;
-  const checkFailed = !proficientDay && checks.length >= RULES.independentMin && correct / checks.length < RULES.independentAccuracy;
+  const checks = independent.filter((a) => a.pool === 'mastery' || (a.pool === 'review' && a.context === 'check'));
+  const { proficientDay, provedBy, needs: checkNeeds, round: checkRound } = evaluateChecks(checks);
+  const correct = checks.filter((a) => a.correctness === 'correct').length;
+  const checkFailed = !proficientDay && checks.length >= RULES.independentMin;
 
   // Delayed retention: one review session = one contextId, on a later local day than the independent check.
   let stage = 0, nextReview: string | null = proficientDay ? addDays(proficientDay, RULES.intervals[0]) : null;
@@ -93,14 +146,15 @@ export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt
   if (proficientDay) {
     const sessions = new Map<string, Attempt[]>();
     for (const a of attempts) {
-      const counts = a.context === 'refresh' ? isAuto(a) : a.pool === 'review' && ev.independent.has(a.id);
+      const counts = a.context === 'refresh' ? isAuto(a) : a.pool !== 'mastery' && a.context !== 'check' && ev.independent.has(a.id);
       if (!counts || a.day < addDays(proficientDay, 1)) continue;
       const key = `${a.context === 'refresh' ? 'refresh' : 'review'}:${a.contextId ?? a.day}`;
       sessions.set(key, [...(sessions.get(key) ?? []), a]);
     }
     for (const [key, group] of sessions) {
-      const last = group.at(-1)!, failed = group.some((a) => a.correctness === 'incorrect');
-      if (failed) { stage = Math.max(0, stage - 1); nextReview = addDays(last.day, RULES.intervals[stage]!); failedAt = last.at; reviewFailed = true; }
+      const last = group.at(-1)!, missed = group.filter((a) => a.correctness === 'incorrect').length;
+      // One slip shortens the interval by a step; forgetting most of the set starts the rhythm again.
+      if (missed) { stage = missed * 2 > group.length ? 0 : Math.max(0, stage - 1); nextReview = addDays(last.day, RULES.intervals[stage]!); failedAt = last.at; reviewFailed = true; }
       else if (group.length >= RULES.retentionMin) {
         if (key.startsWith('review:')) { stage = Math.min(stage + 1, RULES.intervals.length - 1); retained++; retainedDay ??= last.day; }
         nextReview = addDays(last.day, RULES.intervals[stage]!);
@@ -108,13 +162,14 @@ export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt
       }
     }
   }
+  const bank = questions.filter((q) => q.pool === 'mastery' || q.pool === 'review').length;
   const recovered = failedAt !== null && practice.filter((a) => a.at > failedAt! && good(a)).length >= RULES.recoveryCorrect;
   if (recovered) reviewFailed = false;
 
   let practicedDay: string | null = null;
   if (practicedOnce) practicedDay = practice.at(-1)?.day ?? null;
   if (!proficientDay && practicedDay && available > 0) nextReview = addDays(attempts.filter((a) => a.pool === 'practice').at(-1)!.day, RULES.refreshInterval);
-  const canCheck = !proficientDay && unseen.mastery > 0 && checks.length + unseen.mastery >= RULES.independentMin;
+  const canCheck = !proficientDay && unseen.mastery + unseen.review >= checkNeeds;
   // A unit that still has an unseen independent check is routed to that check, not to a refresh.
   if (!proficientDay && canCheck) nextReview = null;
 
@@ -132,8 +187,17 @@ export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt
   else if (opened || checks.length) base = 'learning';
   const due = nextReview !== null && nextReview <= today && base !== 'needsPractice';
 
-  const diagnostic = attempts.filter((a) => a.pool === 'diagnostic' && isAuto(a));
-  const reviewItems = independent.filter((a) => a.pool === 'review');
+  const diagnostic = attempts.filter((a) => a.pool === 'diagnostic' && a.context !== 'review' && isAuto(a));
+  const reviewItems = independent.filter((a) => a.pool !== 'mastery' && a.context !== 'check');
+
+  // After a check that did not succeed: practise first, and leave a night in between.
+  const lastCheck = checks.at(-1), waitUntil = checkFailed ? addDays(lastCheck!.day, 1) : null;
+  const checkOpen = canCheck && (!checkFailed || (recovered && today >= waitUntil!));
+  // Where no full check is possible, unaided first answers still allow a modest, clearly labelled estimate.
+  const solo = attempts.filter((a) => ev.firstTries.has(a.id)), soloRight = solo.filter((a) => a.correctness === 'correct').length;
+  const enough = (n: number, of: number) => of >= RULES.provisionalMin && n / of >= RULES.provisionalAccuracy;
+  const provisional = !proficientDay && practicedOnce && base !== 'needsPractice' && (checks.length >= RULES.independentMin - 1 ? enough(correct, checks.length) : !canCheck && enough(soloRight, solo.length));
+  const level: EvidenceLevel = retained >= 2 ? 'retained' : retained ? 'confirmed' : proficientDay ? 'independent' : provisional ? 'provisional' : practicedOnce ? 'practiced' : opened || checks.length ? 'learning' : 'none';
   return {
     lessonId: lesson.id, base, status: due ? 'reviewDue' : base, opened,
     explained: events.some((e) => e.type === 'lesson-completed') || practice.length > 0,
@@ -145,9 +209,10 @@ export function deriveLesson(content: Content, lesson: Lesson, attempts: Attempt
     retention: { total: reviewItems.length, correct: reviewItems.filter((a) => a.correctness === 'correct').length, passed: retained },
     diagnostic: { total: diagnostic.length, correct: diagnostic.filter((a) => a.correctness === 'correct').length },
     proficientDay, retainedDay, checkFailed, reviewFailed, stage, nextReview,
-    reviewKind: nextReview === null ? null : proficientDay && unseen.review >= RULES.retentionMin ? 'retention' : 'refresh',
-    unseen,
-    insufficient: masterySize < RULES.independentMin || (!proficientDay && !canCheck),
+    reviewKind: nextReview === null ? null : proficientDay && unseen.review + unseen.diagnostic >= RULES.retentionMin ? 'retention' : 'refresh',
+    unseen, insufficient: !proficientDay && !canCheck,
+    shortage: proficientDay || canCheck ? 'none' : bank < RULES.independentMin ? 'never-enough' : 'used-up',
+    checkNeeds, checkOpen, checkOpensOn: canCheck && !checkOpen ? waitUntil : null, checkRound, provedBy, provisional, level,
     lastPracticed: practice.at(-1)?.at ?? null, lastIndependentCheck: checks.at(-1)?.at ?? null,
     lastActivity: [attempts.at(-1)?.at, events.at(-1)?.at].filter((x): x is string => !!x).sort().at(-1) ?? null,
   };

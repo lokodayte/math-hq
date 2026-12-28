@@ -29,7 +29,7 @@ export function periodStats(data: StudentData, from: string, to: string): Period
   const events = data.events.filter((e) => inRange(e.day, from, to));
   const sessions = data.sessions.filter((s) => inRange(s.day, from, to));
   const reviewsDone = events.filter((e) => e.type === 'review-completed');
-  const review = graded.filter((a) => a.pool === 'review' && a.context === 'review' && !isAssisted(a));
+  const review = graded.filter((a) => a.context === 'review' && !isAssisted(a));
   const due = data.assignments.filter((a) => a.status === 'active' && inRange(a.dueOn ?? a.createdAt.slice(0, 10), from, to));
   const progress = new Map(data.assignmentProgress.map((p) => [p.assignmentId, p]));
   return {
@@ -231,7 +231,7 @@ export function weeklyBriefing(content: Content, data: StudentData, from: string
     if (recurring.length) recommendations.push({ kind: 'correct-mistakes', lessonIds: [recurring[0]!.lessonId], evidence: { count: recurring[0]!.mistakes.length, category: recurring[0]!.category } });
     const rest = difficult.filter((id) => !prerequisites.includes(id) && id !== recurring[0]?.lessonId);
     if (rest.length) recommendations.push({ kind: 'review', lessonIds: rest.slice(0, 3), evidence: { count: rest.length } });
-    const ready = all.filter((s) => s.base === 'practiced' && !s.insufficient).map((s) => s.lessonId);
+    const ready = all.filter((s) => s.base === 'practiced' && s.checkOpen).map((s) => s.lessonId);
     if (ready.length) recommendations.push({ kind: 'assess', lessonIds: ready.slice(0, 3), evidence: { count: ready.length } });
     if (stats.studyDays < 3) recommendations.push({ kind: 'routine', lessonIds: [], evidence: { count: stats.studyDays } });
     const open = all.filter((s) => s.base === 'learning').sort((a, b) => ((a.lastActivity ?? '') < (b.lastActivity ?? '') ? 1 : -1)).map((s) => s.lessonId);

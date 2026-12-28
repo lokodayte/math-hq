@@ -45,7 +45,7 @@ const MODELS: Record<string, Model[]> = {
     wrong: [w('fraction', 'did-not-invert', (p) => mul(div(p.a!, p.b!), div(p.c!, p.d!))), w('fraction', 'inverted-first', (p) => div(div(p.c!, p.d!), div(p.a!, p.b!)))] }],
   'n5-fword': [{ match: new RegExp(`Գրքի ${N}/${N} մասը ${N} էջ`), names: ['c', 'd', 'm'], expected: (p) => div(mul(p.m!, p.d!), p.c!),
     wrong: [w('interpretation', 'part-taken-as-whole', (p) => div(mul(p.m!, p.c!), p.d!))] }],
-  'n6-signed': [{ match: /\(−(\d+)\)\+(\d+)/, names: ['a', 'b'], expected: (p) => sub(p.b!, p.a!),
+  'n6-signed': [{ match: /^Հաշվի՛ր \(−(\d+)\)\+(\d+)։/, names: ['a', 'b'], expected: (p) => sub(p.b!, p.a!),
     wrong: [w('sign', 'ignored-minus', (p) => add(p.a!, p.b!)), w('sign', 'added-absolute-values', (p) => neg(add(p.a!, p.b!)))] }],
   'n6-ratio': [{ match: new RegExp(`^${N}/${N}=x/${N}`), names: ['a', 'b', 'c'], expected: (p) => div(mul(p.a!, p.c!), p.b!),
     wrong: [w('conceptual', 'additive-ratio', (p) => add(p.a!, sub(p.c!, p.b!)))] }],
@@ -134,7 +134,9 @@ export function classify(a: Pick<Attempt, 'lessonId' | 'correctness' | 'answer' 
   if (!got || !expected) return none;
   const found = new Map<string, Finding>();
   const r = read(a.lessonId, a.snapshot.question);
-  for (const wrong of r?.model.wrong ?? []) {
+  // A family applies only when it reproduces the supplied key; otherwise the wording merely looks similar.
+  const fits = !!r && eq(r.model.expected(r.p), expected.value);
+  for (const wrong of fits && r ? r.model.wrong : []) {
     let v: Rational | null = null;
     try { v = wrong.value(r!.p); } catch { /* the error is impossible for these numbers */ }
     if (v && eq(v, got.value) && !eq(v, expected.value)) found.set(wrong.category, { category: wrong.category, confidence: 'high', pattern: wrong.pattern });

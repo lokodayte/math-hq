@@ -1,5 +1,5 @@
 import type { Content } from '../data/content.ts';
-import { isUnseen, RULES, type Evidence, type LessonState } from './mastery.ts';
+import { freshCheckQuestions, freshReviewQuestions, isUnseen, RULES, type Evidence, type LessonState } from './mastery.ts';
 import type { AssignmentType, Attempt, Difficulty, Question } from './types.ts';
 
 /** Small deterministic hash so that a selection is stable across reloads for the same seed. */
@@ -23,6 +23,26 @@ export function practiceQueue(content: Content, ev: Evidence, attempts: Attempt[
   const wrong = all.filter((q) => !fresh.includes(q) && last.get(q.id) && last.get(q.id)!.correctness !== 'correct');
   const rest = all.filter((q) => !fresh.includes(q) && !wrong.includes(q));
   return [...fresh, ...wrong, ...rest].slice(0, count);
+}
+
+/** The next independent check: exactly as many fresh questions as the evidence still needs, or none when the bank cannot supply them. */
+export function checkQueue(content: Content, ev: Evidence, s: LessonState): Question[] {
+  const fresh = freshCheckQuestions(content, ev, s.lessonId), ordered = [...seededOrder(fresh.filter((q) => q.pool === 'mastery'), s.lessonId), ...seededOrder(fresh.filter((q) => q.pool === 'review'), s.lessonId)];
+  return s.proficientDay || ordered.length < s.checkNeeds ? [] : ordered.slice(0, s.checkNeeds);
+}
+/** A delayed review with fresh questions, or known ones for a refresh that is not counted as new evidence. */
+export function reviewQueue(content: Content, ev: Evidence, attempts: Attempt[], s: LessonState): Question[] {
+  if (s.reviewKind !== 'retention') return practiceQueue(content, ev, attempts, s.lessonId, RULES.retentionMin);
+  const fresh = freshReviewQuestions(content, ev, s.lessonId);
+  return [...seededOrder(fresh.filter((q) => q.pool === 'review'), s.lessonId), ...seededOrder(fresh.filter((q) => q.pool === 'diagnostic'), s.lessonId)].slice(0, RULES.retentionMin);
+}
+/**
+ * A different question of the same topic after a full solution was read: unseen first, then one that was not answered last.
+ * Null when the bank has nothing else; the interface then says so instead of repeating the question just explained.
+ */
+export function freshEquivalent(content: Content, ev: Evidence, q: Question, exclude: Set<string>): Question | null {
+  const rest = (content.questionsByLesson.get(q.lessonId) ?? []).filter((x) => x.pool === 'practice' && x.id !== q.id && !exclude.has(x.id));
+  return rest.find((x) => isUnseen(x, ev) && x.difficulty === q.difficulty) ?? rest.find((x) => isUnseen(x, ev)) ?? rest[0] ?? null;
 }
 
 export interface ExamPlan { questions: Question[]; requested: number; available: number; covered: string[]; uncovered: string[] }

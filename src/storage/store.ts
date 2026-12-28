@@ -116,8 +116,8 @@ export class AppStore {
       if (before.base !== after.base) events.push(this.makeEvent('mastery-changed', { lessonId: a.lessonId, data: { from: before.base, to: after.base } }));
       const evidence = (kind: 'proficient' | 'retained', list: Attempt[]) => { const id = crypto.randomUUID(); outbox.push({ id, kind: 'evidence', data: { id, lessonId: a.lessonId, kind, attemptIds: list.map((x) => x.id), day } }); };
       const independent = attempts.filter((x) => x.lessonId === a.lessonId && progress.evidence.independent.has(x.id));
-      if (!before.proficientDay && after.proficientDay) evidence('proficient', independent.filter((x) => x.pool === 'mastery'));
-      if (after.retention.passed > before.retention.passed) evidence('retained', independent.filter((x) => x.pool === 'review' && x.contextId === a.contextId));
+      if (!before.proficientDay && after.proficientDay) evidence('proficient', independent.filter((x) => after.provedBy.includes(x.id)));
+      if (after.retention.passed > before.retention.passed) evidence('retained', independent.filter((x) => x.pool !== 'mastery' && x.contextId === a.contextId));
       if (after.nextReview && (after.nextReview !== before.nextReview || after.stage !== before.stage)) {
         outbox.push({ id: `schedule:${a.lessonId}`, kind: 'schedule', data: { lessonId: a.lessonId, stage: after.stage, kind: after.reviewKind ?? 'refresh', dueOn: after.nextReview, updatedAt: at } });
       }
@@ -246,7 +246,7 @@ export class AppStore {
   /** Empties a local profile while keeping it open. Only offered for progress stored on this device alone, after a backup was saved. */
   async clear(): Promise<void> {
     await this.flushWrites();
-    this.stamps = {}; this.data = { ...emptyStudentData(), settings: { ...defaultSettings(), theme: this.data.settings.theme } };
+    this.stamps = {}; this.data = { ...emptyStudentData(), settings: { ...defaultSettings(), theme: this.data.settings.theme, themeSetAt: this.data.settings.themeSetAt } };
     if (this.db) { const tx = this.db.transaction(['attempts', 'events', 'sessions', 'kv', 'outbox'], 'readwrite'); for (const name of ['attempts', 'events', 'sessions', 'kv', 'outbox'] as const) void tx.objectStore(name).clear(); await tx.done; }
     this.emitChange(); this.channel?.postMessage('changed');
   }

@@ -163,6 +163,22 @@ describe('learning records', () => {
     expect(agg).toEqual([{ attempts: 7, independent_total: 6, independent_correct: 6 }]);
     await denied(db.query(user.mentor, `insert into public.mastery_evidence (id, student_id, lesson_id, kind, attempt_ids, day) values (gen_random_uuid(), $1, 'n4-mul', 'proficient', $2, '2027-01-12')`, [user.student.sub, six.map((x) => x.id)]));
   });
+  it('accepts the second round of a check, and delayed reviews with unused diagnostic questions, at the same standard', async () => {
+    const make = (n: number, over: Record<string, unknown>) => Array.from({ length: n }, (_, i) => attempt({ lessonId: 'n4-round', questionId: `n4-round-${String(over.pool)}-${String(over.context)}-${i}`, answer: '1', expected: '1', correctness: 'correct', ...over }));
+    const claim = async (kind: string, list: { id: string }[]) => (await push(user.adult, item('evidence', { id: randomUUID(), lessonId: 'n4-round', kind, attemptIds: list.map((a) => a.id), day })))[0]!.status;
+    const check = make(6, { pool: 'review', context: 'check' }), review = make(3, { pool: 'review', context: 'review' }), spare = make(3, { pool: 'diagnostic', context: 'review' }), diagnostic = make(3, { pool: 'diagnostic', context: 'diagnostic' });
+    expect((await push(user.adult, ...[...check, ...review, ...spare, ...diagnostic].map((a) => item('attempt', a)))).every((r) => r.status === 'accepted')).toBe(true);
+    expect(await claim('proficient', check.slice(0, 5))).toBe('rejected');
+    expect(await claim('proficient', [...check.slice(0, 5), review[0]!])).toBe('rejected');
+    expect(await claim('retained', diagnostic)).toBe('rejected');
+    expect(await claim('retained', check.slice(0, 3))).toBe('rejected');
+    // The same question answered six times is one question, not six.
+    const again = Array.from({ length: 6 }, () => attempt({ lessonId: 'n4-round', questionId: 'n4-round-v09', pool: 'mastery', context: 'check', answer: '1', expected: '1', correctness: 'correct' }));
+    await push(user.adult, ...again.map((a) => item('attempt', a)));
+    expect(await claim('proficient', again)).toBe('rejected');
+    expect(await claim('proficient', check)).toBe('accepted');
+    expect(await claim('retained', spare)).toBe('accepted');
+  });
   it('merges devices: newest setting wins, study time never shrinks', async () => {
     const s = (minutes: number, updatedAt: string) => item('setting', { key: 'settings', value: { dailyMinutes: minutes }, updatedAt });
     await push(user.student, s(45, '2027-01-11T10:00:00Z'));
@@ -232,6 +248,29 @@ describe('mentor work', () => {
     expect((await pull(user.mentor, user.student)).messages.find((m) => m.id === mine.id)!.readAt).not.toBeNull();
     await denied(db.query(user.mentor, `update public.educational_messages set body = 'edited'`));
   });
+  it('shares a drawing only with the mentor of that request, and only when the learner attaches it', async () => {
+    const id = randomUUID(), drawing = { v: 1, w: 800, h: 500, items: [{ t: 'pen', p: [1, 2, 3, 4] }] };
+    const message = { id, studentId: user.student.sub, mentorId: user.mentor.sub, kind: 'need-help', body: '', lessonId: 'n4-mul', questionId: null, attemptId: null, assignmentId: null, createdAt: at };
+    expect((await push(user.student, item('message', message)))[0]!.status).toBe('accepted');
+    expect(await db.rpc(user.mentor, 'get_drawing', { p_message: id })).toBeNull();
+    // Nobody else can attach something to the learner's request.
+    await db.rpc(user.mentor, 'share_drawing', { p_message: id, p_drawing: drawing }).catch(() => {});
+    await db.rpc(user.student2, 'share_drawing', { p_message: id, p_drawing: drawing }).catch(() => {});
+    await denied(db.query(user.student2, `insert into public.shared_drawings (message_id, student_id, mentor_id, drawing) values ($1, $2, $3, $4)`, [id, user.student.sub, user.mentor.sub, drawing]));
+    await denied(db.query(user.mentor, `insert into public.shared_drawings (message_id, student_id, mentor_id, drawing) values ($1, $2, $3, $4)`, [id, user.student.sub, user.mentor.sub, drawing]));
+    expect(await db.rpc(user.student, 'get_drawing', { p_message: id })).toBeNull();
+    await db.rpc(user.student, 'share_drawing', { p_message: id, p_drawing: drawing });
+    expect(await db.rpc(user.mentor, 'get_drawing', { p_message: id })).toEqual(drawing);
+    expect(await db.rpc(user.mentor, 'drawing_ids', { p_student: user.student.sub })).toEqual([id]);
+    for (const other of [user.mentor2, user.student2]) { expect(await db.rpc(other, 'get_drawing', { p_message: id })).toBeNull(); expect(await db.rpc(other, 'drawing_ids', { p_student: user.student.sub })).toEqual([]); }
+    await denied(db.query(user.mentor, `update public.shared_drawings set drawing = '{}'`));
+    await db.query(user.mentor, `delete from public.shared_drawings`);
+    expect(await db.rpc(user.student, 'export_my_drawings')).toHaveLength(1);
+    await expect(db.rpc(user.student, 'share_drawing', { p_message: id, p_drawing: { v: 1, items: [] } })).rejects.toThrow(/check constraint/);
+    await db.rpc(user.student, 'withdraw_drawing', { p_message: id });
+    expect(await db.rpc(user.mentor, 'get_drawing', { p_message: id })).toBeNull();
+    await db.rpc(user.student, 'share_drawing', { p_message: id, p_drawing: drawing });
+  });
   it('requires the second factor once a mentor has enrolled one', async () => {
     await db.pg.query(`insert into auth.mfa_factors (user_id, status) values ($1, 'verified')`, [user.mentor.sub]);
     await denied(pull(user.mentor, user.student));
@@ -255,9 +294,13 @@ describe('revocation, retention and deletion', () => {
     await denied(db.rpc(user.mentor, 'save_assignment', { p: assignment(user.student) }));
     expect((await pull(user.student, user.student)).attempts).toHaveLength(7);
   });
+  it('hides shared drawings after the student revokes access', async () => {
+    expect(await db.rpc<unknown[]>(user.mentor, 'drawing_ids', { p_student: user.student.sub })).toEqual([]);
+    expect(await db.rpc<unknown[]>(user.student, 'export_my_drawings')).toHaveLength(1);
+  });
   it('exports, trims and deletes on request', async () => {
     const out = await db.rpc<Record<string, unknown[]>>(user.student, 'export_my_data');
-    expect(out.question_attempts).toHaveLength(7); expect(out.educational_messages).toHaveLength(2);
+    expect(out.question_attempts).toHaveLength(7); expect(out.educational_messages).toHaveLength(3);
     expect((await db.rpc<Record<string, unknown[]>>(user.student2, 'export_my_data')).question_attempts!.every((x) => (x as { student_id: string }).student_id === user.student2.sub)).toBe(true);
     await db.rpc(user.student, 'set_retention', { p_days: 30 });
     await push(user.student, item('event', event({ day: '2020-01-01' })));
