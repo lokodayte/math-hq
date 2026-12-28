@@ -134,3 +134,4 @@ h1 { font-size: clamp(1.6rem, 1.3rem + 1.25vw, 2.15rem); } h2 { font-size: clamp
   .hero:not(.hero-done) .hero-text, .hero-done .hero-text { width: 47%; padding-right: .6rem; } .hero .panorama, .hero-done .panorama { left: 45%; width: 55%; clip-path: none; }
   .kmap-bar .search { flex: 1 1 100%; order: -1; } .steps a { margin: 0; padding: .7rem .5rem; } .steps a:not(.on) { font-size: .84rem; gap: .35rem; white-space: normal; line-height: 1.2; } .steps ol { justify-content: space-between; }
 }
+.stats strong, .stats span { overflow-wrap: break-word; min-width: 0; }

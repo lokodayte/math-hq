@@ -133,7 +133,7 @@ test('every mentor page is clean and accessible in both languages, on phone and 
   const [mentor, student] = await Promise.all([person('mentor'), person('student')]); await link(mentor, student);
   const { page: s } = await device(browser, student); await onboard(s, CLOUD); await go(s, '/lesson/n5-fadd/3', CLOUD); await answer(s); await s.locator('.fb-good .btn-primary').click(); await answer(s, false); await synced(s);
   const { page, problems } = await device(browser, mentor); await expect(page).toHaveURL(/overview/);
-  for (const [dict, lang, width] of [[T, 'hy', 1280], [EN, 'en', 360]] as const) {
+  for (const [dict, lang, width] of [[T, 'hy', 1280], [T, 'hy', 360], [EN, 'en', 360]] as const) {
     await page.setViewportSize({ width, height: 800 });
     if (lang === 'en') { await go(page, '/mentor/settings', CLOUD); await page.getByRole('radio').nth(1).click(); await expect(page.getByRole('heading', { level: 1, name: EN['m.settings']! })).toBeVisible(); }
     for (const [r, key] of [['overview', ''], ['activity', 'm.activity'], ['map', ''], ['map?view=links&lesson=n5-fadd', ''], ['map?view=grades', ''], ['mistakes', 'm.mistakes'], ['assignments', 'm.assignments'], ['assessments', 'm.assessments'], ['planner', ''], ['reports', 'm.reports'], ['messages', 'm.messages']] as const) {
