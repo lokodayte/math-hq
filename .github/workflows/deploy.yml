@@ -20,7 +20,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run validate:content
       - run: npm run test
-      - run: npx playwright install --with-deps chromium
+      - run: timeout 180 npx playwright install --with-deps chromium || timeout 180 npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - name: Build the website
         run: npm run build
@@ -47,7 +47,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      # The download sometimes hangs, so it gets a time limit and a second try.
+      - run: timeout 180 npx playwright install --with-deps ${{ matrix.browser }} || timeout 180 npx playwright install --with-deps ${{ matrix.browser }}
       - run: npx playwright test --project=${{ matrix.browser }}
   deploy:
     needs: [check, browsers]
